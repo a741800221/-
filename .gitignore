@@ -49,3 +49,6 @@ CLAUDE.md
 .claude/
 docs/
 flutter_run.log
+
+# 真实持仓截图 —— 本地保留作人工参考，禁止入库
+test/fixtures/ocr/source_images/*.jpg

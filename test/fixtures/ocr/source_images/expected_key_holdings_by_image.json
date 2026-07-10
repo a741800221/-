@@ -1,0 +1,62 @@
+{
+  "3bb9de3ae13f15e4255b8325a7eefd7f.jpg": {
+    "tier": "high",
+    "batch": "old",
+    "source": "vision_verified_key_rows",
+    "key_holdings": [
+      { "name": "东方阿尔法瑞享混合C", "amount": 197.12, "holding_profit_rate": 12.64 },
+      { "name": "广发远见智选混合C", "amount": 370.38, "holding_profit_rate": 12.59 },
+      { "name": "天弘中证全指通信设备指数A", "amount": 111.73, "holding_profit_rate": 7.01 },
+      { "name": "易方达标普生物科技指数(QDII-LOF)A", "amount": 1361.25, "holding_profit_rate": 3.12 },
+      { "name": "广发中证500ETF联接(LOF)C", "amount": 509.22, "holding_profit_rate": 1.84 }
+    ]
+  },
+  "08_163_25.jpg": {
+    "tier": "high",
+    "batch": "old",
+    "source": "vision_verified_key_rows",
+    "key_holdings": [
+      { "name": "天弘中证全指通信设备指数A", "amount": 133.85, "holding_profit_rate": 28.20 },
+      { "name": "广发远见智选混合C", "amount": 646.75, "holding_profit_rate": 22.27 },
+      { "name": "东方阿尔法瑞享混合C", "amount": 551.47, "holding_profit_rate": 16.10 },
+      { "name": "平安中证卫星产业指数C", "amount": 51.71, "holding_profit_rate": 12.94 },
+      { "name": "博道上证科创板综合指数增强C", "amount": 202.48, "holding_profit_rate": 11.72 }
+    ]
+  },
+  "7-06-2.jpg": {
+    "tier": "medium-high",
+    "batch": "new",
+    "source": "vision_verified_key_rows",
+    "key_holdings": [
+      { "name": "博道上证科创板综合指数增强C", "amount": 372.43, "holding_profit_rate": 32.43 },
+      { "name": "广发远见智选混合C", "amount": 631.43, "holding_profit_rate": 30.94 },
+      { "name": "天弘中证全指通信设备指数A", "amount": 389.36, "holding_profit_rate": 27.91 },
+      { "name": "易方达标普生物科技指数(QDII-LOF)A", "amount": 1603.48, "holding_profit_rate": 21.48 },
+      { "name": "广发中证500ETF联接(LOF)C", "amount": 364.87, "holding_profit_rate": 12.27 }
+    ]
+  },
+  "7-06.jpg": {
+    "tier": "medium",
+    "batch": "new",
+    "source": "vision_verified_key_rows",
+    "key_holdings": [
+      { "name": "博道上证科创板综合指数增强C", "amount": 363.60, "holding_profit_rate": 29.29 },
+      { "name": "易方达标普生物科技指数(QDII-LOF)A", "amount": 1610.67, "holding_profit_rate": 22.02 },
+      { "name": "广发远见智选混合C", "amount": 582.76, "holding_profit_rate": 20.85 },
+      { "name": "天弘中证全指通信设备指数A", "amount": 359.38, "holding_profit_rate": 18.06 },
+      { "name": "广发中证500ETF联接(LOF)C", "amount": 360.20, "holding_profit_rate": 10.83 }
+    ]
+  },
+  "wechat_20260521103815_195_25.jpg": {
+    "tier": "medium-high",
+    "batch": "middle",
+    "source": "vision_verified_key_rows",
+    "key_holdings": [
+      { "name": "天弘中证全指通信设备指数A", "amount": 249.89, "holding_profit_rate": 22.25 },
+      { "name": "博道上证科创板综合指数增强C", "amount": 332.81, "holding_profit_rate": 18.34 },
+      { "name": "广发远见智选混合C", "amount": 656.20, "holding_profit_rate": 16.25 },
+      { "name": "广发中证500ETF联接(LOF)C", "amount": 144.29, "holding_profit_rate": 15.43 },
+      { "name": "华夏中证电网设备主题ETF联接C", "amount": 312.04, "holding_profit_rate": 13.09 }
+    ]
+  }
+}
