@@ -1,15 +1,13 @@
-import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../domain/entities/fund_entity.dart';
 import '../../../domain/repositories/fund_repository.dart';
 import '../../../core/di/injection.dart';
+import '../../../utils/ocr/ocr_import_service.dart';
 import '../../../utils/ocr_service.dart';
 import '../../bloc/holdings/holdings_bloc.dart';
 import '../../bloc/holdings/holdings_event.dart';
@@ -228,100 +226,40 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
 
   Future<void> _startOcr(String imagePath) async {
     try {
-      setState(() {
-        _ocrProgress = 0.1;
-        _ocrStatus = '验证图片...';
-      });
-
-      // 验证文件
-      final file = File(imagePath);
-      if (!await file.exists()) {
-        if (mounted) {
-          _showError('图片文件不存在');
-          setState(() => _step = _ImportStep.upload);
-        }
-        return;
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _ocrProgress = 0.2;
-        _ocrStatus = '初始化OCR引擎...';
-      });
-
-      // 双端统一使用 Google ML Kit（识别质量优于 PaddleOCR）
-      // V9: 使用2D block坐标横向解析，不再压扁为文本
-      final ocrResult = await _recognizeWithMlKitV9(imagePath);
-      final text = ocrResult['text'] as String;
-      final blocks = ocrResult['blocks'] as List<OcrBlock>;
-      final imageWidth = ocrResult['imageWidth'] as double;
-
-      if (!mounted) return;
-      debugPrint('[OCR] 识别文本长度: ${text.length}, blocks: ${blocks.length}');
-      // ★ 调试：写入文件保存完整原始文本
-      try {
-        final dir = Directory(r'/data/data/com.example.fund_app/files');
-        if (!await dir.exists()) {
-          // Android 10+ 外部存储 fallback
-          final extDir = Directory(r'/sdcard');
-          if (await extDir.exists()) {
-            final file = File(r'/sdcard/fund_ocr_raw.txt');
-            await file.writeAsString(text);
-            debugPrint('[OCR] 完整文本已保存到 /sdcard/fund_ocr_raw.txt');
-          }
-        } else {
-          final file = File('${dir.path}/fund_ocr_raw.txt');
-          await file.writeAsString(text);
-          debugPrint('[OCR] 完整文本已保存到 ${dir.path}/fund_ocr_raw.txt');
-        }
-      } catch (e) {
-        debugPrint('[OCR] 保存失败: $e');
-      }
-      debugPrint(
-          '[OCR] 前200字: ${text.length > 200 ? text.substring(0, 200) : text}');
-      _rawOcrText = text; // 调试用
-
-      if (text.trim().isEmpty && blocks.isEmpty) {
-        if (mounted) {
-          _showError('未识别到文字，请确保截图清晰');
-          setState(() => _step = _ImportStep.upload);
-        }
-        return;
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _ocrProgress = 0.7;
-        _ocrStatus = '解析持仓信息...';
-      });
-
-      // ★ V9优先：用block坐标横向解析，回退到V8文本解析
-      List<RecognizedHolding> parsed;
-      if (blocks.isNotEmpty) {
-        parsed = OcrService.parseHoldingBlocks(blocks, imageWidth: imageWidth);
-        if (parsed.isEmpty) {
-          debugPrint('[OCR] V9解析无结果，回退到V8文本解析');
-          parsed = OcrService.parseHoldingText(text);
-        }
-      } else {
-        parsed = OcrService.parseHoldingText(text);
-      }
-      debugPrint('[OCR] 解析结果: ${parsed.length} 条');
-
-      // ★ 即使解析失败也跳转到preview，方便看调试面板
-      if (parsed.isEmpty) {
-        if (mounted) {
+      final result = await OcrImportService.recognizeImage(
+        imagePath,
+        onProgress: (progress, status) {
+          if (!mounted) return;
           setState(() {
-            _holdings = [];
-            _step = _ImportStep.preview; // 不直接退回upload
+            _ocrProgress = progress;
+            _ocrStatus = status;
           });
-          // 显示警告但不阻止用户看调试面板
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-                content: Text('未识别到持仓信息，请查看调试面板'),
-                behavior: SnackBarBehavior.floating),
-          );
-        }
+        },
+      );
+
+      if (!mounted) return;
+      _rawOcrText = result.text;
+
+      if (result.text.trim().isEmpty && result.blocks.isEmpty) {
+        _showError('未识别到文字，请确保截图清晰');
+        setState(() => _step = _ImportStep.upload);
+        return;
+      }
+
+      final parsed = result.holdings;
+
+      // 即使解析失败也跳转到 preview，方便看调试面板。
+      if (parsed.isEmpty) {
+        setState(() {
+          _holdings = [];
+          _step = _ImportStep.preview;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('未识别到持仓信息，请查看调试面板'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
         return;
       }
 
@@ -341,156 +279,6 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
         setState(() => _step = _ImportStep.upload);
       }
     }
-  }
-
-  /// ML Kit V9识别（返回 line 级坐标 + 文本，用于横向解析）
-  /// 关键点：不要使用 recognizedText.blocks 作为解析单元，block 可能包含多行，
-  /// 支付宝持仓页必须用 line 级别坐标才能稳定分组。
-  Future<Map<String, dynamic>> _recognizeWithMlKitV9(String imagePath) async {
-    final recognizer = TextRecognizer(script: TextRecognitionScript.chinese);
-    try {
-      if (mounted) {
-        setState(() {
-          _ocrProgress = 0.4;
-          _ocrStatus = '识别文字中...';
-        });
-      }
-
-      double imageWidth = 1080.0;
-      double imageHeight = 0.0;
-      try {
-        final bytes = await File(imagePath).readAsBytes();
-        final codec = await ui.instantiateImageCodec(bytes);
-        final frame = await codec.getNextFrame();
-        imageWidth = frame.image.width.toDouble();
-        imageHeight = frame.image.height.toDouble();
-        frame.image.dispose();
-      } catch (e) {
-        debugPrint('[OCR] 读取图片尺寸失败，使用坐标估算: $e');
-      }
-
-      final inputImage = InputImage.fromFilePath(imagePath);
-      final recognizedText = await recognizer.processImage(inputImage);
-
-      // 提取 line 级坐标信息。block 粒度太粗，换一张图就容易把多行吞成一个块。
-      final blocks = <OcrBlock>[];
-      for (final block in recognizedText.blocks) {
-        for (final line in block.lines) {
-          final text = line.text.trim();
-          if (text.isEmpty) continue;
-          final rect = line.boundingBox;
-          blocks.add(OcrBlock(
-            text: text,
-            left: rect.left,
-            top: rect.top,
-            right: rect.right,
-            bottom: rect.bottom,
-          ));
-          if (rect.right > imageWidth) imageWidth = rect.right;
-        }
-      }
-
-      // 极少数机型 line 为空时，退回 block 级数据，避免直接崩掉。
-      if (blocks.isEmpty) {
-        for (final block in recognizedText.blocks) {
-          final text = block.text.trim();
-          if (text.isEmpty) continue;
-          final rect = block.boundingBox;
-          blocks.add(OcrBlock(
-            text: text,
-            left: rect.left,
-            top: rect.top,
-            right: rect.right,
-            bottom: rect.bottom,
-          ));
-          if (rect.right > imageWidth) imageWidth = rect.right;
-        }
-      }
-
-      final blockMaps = blocks
-          .map((b) => <String, dynamic>{
-                'text': b.text,
-                'left': b.left,
-                'top': b.top,
-                'right': b.right,
-                'bottom': b.bottom,
-                'cx': b.centerx,
-                'cy': b.centery,
-              })
-          .toList();
-      final text = _mergeMlKitBlocks(blockMaps);
-
-      // 保存 line 坐标 JSON 供调试，不再写 blocks.toString()。
-      try {
-        final dir = Directory(r'/data/data/com.example.fund_app/files');
-        if (await dir.exists()) {
-          final file = File('${dir.path}/fund_ocr_blocks.json');
-          await file.writeAsString(jsonEncode({
-            'imageWidth': imageWidth,
-            'imageHeight': imageHeight,
-            'lines': blockMaps,
-          }));
-        }
-      } catch (e) {
-        debugPrint('[OCR] 保存blocks失败: $e');
-      }
-
-      return {
-        'text': text,
-        'blocks': blocks,
-        'imageWidth': imageWidth,
-        'imageHeight': imageHeight,
-      };
-    } finally {
-      await recognizer.close();
-    }
-  }
-
-  /// 合并 MLKit blocks（同行合并）
-  String _mergeMlKitBlocks(List<Map<String, dynamic>> blocks) {
-    if (blocks.isEmpty) return '';
-
-    // 计算全局平均行高（用于固定阈值）
-    final heights = blocks
-        .map((b) => (b['bottom'] as double) - (b['top'] as double))
-        .toList();
-    heights.sort();
-    final medianHeight =
-        heights.isNotEmpty ? heights[heights.length ~/ 2] : 20.0;
-    // 固定阈值：行高的40%，但最小10px（小字体也够用）
-    final fixedThreshold = (medianHeight * 0.4).clamp(10.0, 25.0);
-
-    // 按 centerY 排序（比 top 更鲁棒，处理基线偏移）
-    blocks.sort((a, b) {
-      final ca = ((a['top'] as double) + (a['bottom'] as double)) / 2;
-      final cb = ((b['top'] as double) + (b['bottom'] as double)) / 2;
-      return ca.compareTo(cb);
-    });
-
-    final lines = <List<Map<String, dynamic>>>[];
-    double? lastCenterY;
-
-    for (final block in blocks) {
-      final centerY =
-          ((block['top'] as double) + (block['bottom'] as double)) / 2;
-
-      if (lastCenterY == null ||
-          (centerY - lastCenterY).abs() > fixedThreshold) {
-        // 新行
-        lines.add([block]);
-        lastCenterY = centerY;
-      } else {
-        // 同一行，按 X 排序后添加
-        lines.last.add(block);
-        lines.last.sort(
-            (a, b) => (a['left'] as double).compareTo(b['left'] as double));
-      }
-    }
-
-    // 合并每行的文本
-    return lines
-        .map((line) => line.map((b) => b['text'] as String).join(' '))
-        .join('\n');
   }
 
   Future<Set<String>> _getExistingHoldingCodes() async {
