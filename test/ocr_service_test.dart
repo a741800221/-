@@ -178,6 +178,30 @@ void main() {
       expect(corrected.first.name, '易方达标普生物科技指数(QDII-LOF)A');
       expect(corrected.first.amount, 1603.48);
     });
+
+    test('名字完整度择优：V9 名字更全时应压过带残名/错拼的 V8（3bb9de 真机场景）', () {
+      // 取自 3bb9de 图真机实测：V8 把「光伏产业」错拼成「光伏产业ETF联接(QDII)A」、
+      // 「细分化工」截成「细分化T」、公司名字形错（傅道/宏利高端装装备），
+      // 而 V9 名字整体更规整完整。旧评分下 V8=462 险胜 V9=456，导致选中错拼的 V8。
+      // 名字完整度加分后，V9 应胜出。用能反映差异的核心子集断言。
+      List<RecognizedHolding> h(String name, double amt, double rate) =>
+          [RecognizedHolding(code: '', name: name, amount: amt, holdingProfitRate: rate, needsCodeMatch: true)];
+      final v9 = [
+        ...h('广发中证500ETF联接(LOF)C', 509.22, 1.84),
+        ...h('天弘中证光伏产业指数C', 110.87, -11.3),
+        ...h('博道上证科创板综合指数增强C', 179.1, -1.18),
+        ...h('宏利高端装备股票', 216.67, 0.86),
+      ];
+      final v8 = [
+        ...h('广发中证500ETF联接(LOF)C', 509.22, 0),
+        ...h('天弘中证光伏产业ETF联接(QDII)A', 110.87, 0), // 错拼:吞了下一只后缀
+        ...h('傅道上证科创板综合指数增强C', 179.1, 0), // 字形错
+        ...h('宏利高端装装备股票', 216.67, 0), // 字形错
+      ];
+      final chosen = OcrService.chooseBestParseResult(v9Parsed: v9, v8Parsed: v8);
+      expect(chosen.map((e) => e.name).contains('博道上证科创板综合指数增强C'), isTrue,
+          reason: '应选中名字更完整规整的 V9');
+    });
   });
 
   group('支付宝 V9 布局解析诊断', () {
