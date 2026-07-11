@@ -81,6 +81,10 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
   bool _selectAll = true;
   final _imagePicker = ImagePicker();
 
+  /// _trySimpleMatch 的旁路输出：上次匹配是否为“份额推断”（OCR 无后缀时
+  /// 优先取 C 类）。true 表示该匹配不确定，需人工确认。
+  bool _lastMatchInferred = false;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -412,7 +416,11 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
         debugPrint(
             '[SimpleMatch] key="$key" → ${funds.length} results, suffix="$suffix"');
 
-        // 4. 后缀匹配：优先精确，其次任意
+        // 4. 后缀匹配：
+        //   OCR 名带后缀(A/C/…) → 精确匹配对应份额，高置信。
+        //   OCR 名无后缀 → 不盲取第一条(第一条常是 A 类，而支付宝散户持仓
+        //     绝大多数是 C 类，盲取会对错份额)。若候选里有同名 C 类则优先选它，
+        //     并标记 inferredShare=true 让上层降为需人工确认。
         if (suffix != null) {
           final suffixMatch = funds.firstWhere(
             (f) => f.name.endsWith(suffix!),
@@ -420,11 +428,18 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
           );
           debugPrint(
               '[SimpleMatch] ✅ suffix "$suffix" → ${suffixMatch.code} ${suffixMatch.name}');
+          _lastMatchInferred = false;
           return suffixMatch;
         }
+        // 无后缀：优先 C 类（支付宝默认份额），退而取第一条，均标记为推断。
+        final cShare = funds.firstWhere(
+          (f) => f.name.endsWith('C'),
+          orElse: () => funds.first,
+        );
+        _lastMatchInferred = true;
         debugPrint(
-            '[SimpleMatch] ✅ (no suffix) → ${funds.first.code} ${funds.first.name}');
-        return funds.first;
+            '[SimpleMatch] ⚠️ 无后缀，推断份额 → ${cShare.code} ${cShare.name} (需人工确认)');
+        return cShare;
       } catch (e) {
         debugPrint('[SimpleMatch] key="$key" FAILED: $e');
       }
@@ -596,13 +611,21 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
           // 一层：中文全名搜索 + 后缀匹配（简单直接）
           // 二层：分段式回退（处理OCR差异/排名靠后的基金）
           else if (h.name.length >= 3) {
+            _lastMatchInferred = false;
             final matched = await _trySimpleMatch(h.name);
             if (matched != null) {
               item.fundCode = matched.code;
               item.fundName = matched.name;
               item.code = matched.code;
-              item.needsCodeMatch = false;
               item.name = matched.name;
+              // 份额推断(OCR 无后缀→猜 C)不算确定匹配：保留 needsCodeMatch
+              // 并压低置信度，UI 会把它归入需人工确认，不静默导入。
+              if (_lastMatchInferred) {
+                item.needsCodeMatch = true;
+                item.confidence = 0.4;
+              } else {
+                item.needsCodeMatch = false;
+              }
             } else {
               // 二层回退：分段式搜索
               final correctedName = _correctOcrName(h.name);
