@@ -10,34 +10,26 @@ import '../ocr_service.dart';
 /// OCR 识别进度回调。
 typedef OcrImportProgress = void Function(double progress, String status);
 
-enum OcrChosenParser { v9, v8, textOnly }
-
 /// 截图 OCR 识别与解析结果。
 class OcrImportResult {
   final String text;
   final List<OcrBlock> blocks;
   final double imageWidth;
   final double imageHeight;
-  final List<RecognizedHolding> v9Parsed;
-  final List<RecognizedHolding> v8Parsed;
   final List<RecognizedHolding> holdings;
-  final OcrChosenParser chosenParser;
 
   const OcrImportResult({
     required this.text,
     required this.blocks,
     required this.imageWidth,
     required this.imageHeight,
-    required this.v9Parsed,
-    required this.v8Parsed,
     required this.holdings,
-    required this.chosenParser,
   });
 }
 
 /// 截图 OCR 导入服务。
 ///
-/// 只负责“图片 → ML Kit OCR → V8/V9 解析择优 → 结构化结果”。
+/// 只负责“图片 → ML Kit OCR → 几何解析 → 结构化结果”。
 /// 不做基金代码匹配、不操作 UI、不导入持仓。
 class OcrImportService {
   const OcrImportService._();
@@ -72,61 +64,39 @@ class OcrImportService {
         blocks: blocks,
         imageWidth: imageWidth,
         imageHeight: ocrResult.imageHeight,
-        v9Parsed: const [],
-        v8Parsed: const [],
         holdings: const [],
-        chosenParser: OcrChosenParser.textOnly,
       );
     }
 
     onProgress?.call(0.7, '解析持仓信息...');
 
+    // 几何解析需要 block 坐标；极少数机型 ML Kit 只给出纯文本无坐标时，
+    // 无法做几何分列。这种情况明确返回空 + 保留 text 供调试，
+    // 不再退回旧文本解析（宁可让用户重拍，也不静默产出可能错位的数据）。
     if (blocks.isEmpty) {
-      final parsed =
-          OcrService.applyFinalNameCorrections(OcrService.parseHoldingText(text));
-      debugPrint('[OCR] 解析结果: ${parsed.length} 条');
+      debugPrint('[OCR] 无 block 坐标，几何解析不可用，返回空结果');
       return OcrImportResult(
         text: text,
         blocks: blocks,
         imageWidth: imageWidth,
         imageHeight: ocrResult.imageHeight,
-        v9Parsed: const [],
-        v8Parsed: parsed,
-        holdings: parsed,
-        chosenParser: OcrChosenParser.textOnly,
+        holdings: const [],
       );
     }
 
-    // V9 用坐标，V8 用文本。不要只在 V9 为空时回退：
-    // 坐标聚类一旦把列/行切错，常见结果是“识别出少量但错误的数据”，
-    // 这比空结果更危险，会造成换图失灵。这里双路解析后按质量评分择优。
-    final v9Parsed =
-        OcrService.parseHoldingBlocks(blocks, imageWidth: imageWidth);
-    final v8Parsed = OcrService.parseHoldingText(text);
-    final chosenRaw = OcrService.chooseBestParseResult(
-      v9Parsed: v9Parsed,
-      v8Parsed: v8Parsed,
+    // 几何解析：单一坐标驱动引擎，取代旧 V8 文本锚点 + V9 矩阵双路择优。
+    // 名字折行靠垂直区间天然拼回，无单图特例。
+    final holdings = OcrService.applyFinalNameCorrections(
+      AlipayGeometryParser.parse(blocks, imageWidth: imageWidth),
     );
-    final chosenParser =
-        identical(chosenRaw, v9Parsed) ? OcrChosenParser.v9 : OcrChosenParser.v8;
-    // 择优判定后再做最终字形纠错（V8 胜出路径也统一归一）
-    final parsed = OcrService.applyFinalNameCorrections(chosenRaw);
-
-    debugPrint(
-      '[OCR] 解析择优: V9=${v9Parsed.length}条, V8=${v8Parsed.length}条, '
-      'chosen=${chosenParser == OcrChosenParser.v9 ? "V9" : "V8"}',
-    );
-    debugPrint('[OCR] 解析结果: ${parsed.length} 条');
+    debugPrint('[OCR] 几何解析结果: ${holdings.length} 条');
 
     return OcrImportResult(
       text: text,
       blocks: blocks,
       imageWidth: imageWidth,
       imageHeight: ocrResult.imageHeight,
-      v9Parsed: v9Parsed,
-      v8Parsed: v8Parsed,
-      holdings: parsed,
-      chosenParser: chosenParser,
+      holdings: holdings,
     );
   }
 
