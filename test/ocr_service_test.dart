@@ -67,6 +67,19 @@ void main() {
       expect(FundNameNormalizer.applyOcrCorrections('易方达恒生利技ETF联接(QDll)A'),
           '易方达恒生科技ETF联接(QDII)A');
     });
+
+    test('纠错不得腐蚀正常名（旧页面映射 技指数→指数 曾把科技指数改成科指数）', () {
+      // 回归守卫：真机日志曾出现 "易方达标普生物科指数"——旧页面本地映射
+      // '技指数'→'指数' 对含"科技指数"的正常名做了破坏性替换。已统一到
+      // normalizer 并废除该条目，这里锁死正常名不被改动。
+      expect(FundNameNormalizer.applyOcrCorrections('易方达标普生物科技指数(QDII-LOF)A'),
+          '易方达标普生物科技指数(QDII-LOF)A');
+      expect(FundNameNormalizer.applyOcrCorrections('华夏中证电网设备主题ETF联接C'),
+          '华夏中证电网设备主题ETF联接C');
+      // 页面迁移来的唯一安全条目
+      expect(FundNameNormalizer.applyOcrCorrections('西部利得专精特新量化达股混合C'),
+          '西部利得专精特新量化选股混合C');
+    });
   });
 
   group('金额千分位解析', () {

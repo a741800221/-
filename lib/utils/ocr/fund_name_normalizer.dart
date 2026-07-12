@@ -125,6 +125,7 @@ class FundNameNormalizer {
       '设票': '股票',
       '利技': '科技',
       '装装备': '装备',
+      '量化达股': '量化选股',
       'QDIl': 'QDII',
       'QDI-': 'QDII-',
       'QDI)': 'QDII)',

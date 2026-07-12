@@ -7,34 +7,17 @@ import '../../../core/theme/app_theme.dart';
 import '../../../domain/entities/fund_entity.dart';
 import '../../../domain/repositories/fund_repository.dart';
 import '../../../core/di/injection.dart';
+import '../../../utils/ocr/fund_name_normalizer.dart';
 import '../../../utils/ocr/ocr_import_service.dart';
 import '../../../utils/ocr_service.dart';
 import '../../bloc/holdings/holdings_bloc.dart';
 import '../../bloc/holdings/holdings_event.dart';
 
-/// OCR常见字形混淆字纠错映射（通用，非硬编码特定基金）
-/// 来源：ML Kit中文OCR高频误识统计，适用于任何含这些字的基金名
-const Map<String, String> _ocrCharCorrections = {
-  '永嘉': '永赢', // 赢→嘉（字形相似）
-  '生夏': '华夏', // 华→生（字形相似）
-  '混台': '混合', // 合→台（字形极似）
-  '指教': '指数', // 数→教（字形相似）
-  '増强': '增强', // 增→増（日式汉字）
-  '利技': '科技', // 科→利（字形部分相似）
-  '专精特新量化达股': '专精特新量化选股', // 选→达
-  '技指数': '指数', // OCR多读"技"导致"科技技指数" → "科技指数"
-};
-
-/// 对OCR识别的基金名做通用字形纠错
-String _correctOcrName(String name) {
-  var s = name;
-  for (final entry in _ocrCharCorrections.entries) {
-    if (s.contains(entry.key)) {
-      s = s.replaceAll(entry.key, entry.value);
-    }
-  }
-  return s;
-}
+/// 对OCR识别的基金名做字形纠错——统一委托 normalizer,规则只维护一份。
+/// (旧页面本地映射已废除:与 FundNameNormalizer 重复,且 '技指数'→'指数'
+///  条目会把"生物科技指数"腐蚀成"生物科指数",真机日志已捕获此 bug。)
+String _correctOcrName(String name) =>
+    FundNameNormalizer.applyOcrCorrections(name);
 
 /// 导入操作类型
 enum ImportOperationType {
