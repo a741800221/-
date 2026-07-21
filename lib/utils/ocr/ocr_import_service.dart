@@ -1,11 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
 import '../ocr_service.dart';
+import 'ppocr/ppocr_engine.dart';
 
 /// OCR 识别进度回调。
 typedef OcrImportProgress = void Function(double progress, String status);
@@ -29,10 +28,13 @@ class OcrImportResult {
 
 /// 截图 OCR 导入服务。
 ///
-/// 只负责“图片 → ML Kit OCR → 几何解析 → 结构化结果”。
+/// 只负责“图片 → PP-OCR → 几何解析 → 结构化结果”。
 /// 不做基金代码匹配、不操作 UI、不导入持仓。
 class OcrImportService {
   const OcrImportService._();
+
+  /// 端侧 PP-OCR 引擎(懒加载,复用同一 session)。
+  static final PpocrEngine _ppocr = PpocrEngine();
 
   static Future<OcrImportResult> recognizeImage(
     String imagePath, {
@@ -47,12 +49,15 @@ class OcrImportService {
 
     onProgress?.call(0.2, '初始化OCR引擎...');
 
-    final ocrResult = await _recognizeWithMlKit(imagePath, onProgress);
+    final ocrResult = await _recognizeWithPpocr(imagePath, onProgress);
+    if (ocrResult.blocks.isEmpty) {
+      throw const OcrImportException('PP-OCR 返回空结果');
+    }
     final text = ocrResult.text;
     final blocks = ocrResult.blocks;
     final imageWidth = ocrResult.imageWidth;
 
-    debugPrint('[OCR] 识别文本长度: ${text.length}, blocks: ${blocks.length}');
+    debugPrint('[OCR] 引擎=ppocr 文本长度: ${text.length}, blocks: ${blocks.length}');
     await _writeRawTextDump(text);
     debugPrint(
       '[OCR] 前200字: ${text.length > 200 ? text.substring(0, 200) : text}',
@@ -70,7 +75,7 @@ class OcrImportService {
 
     onProgress?.call(0.7, '解析持仓信息...');
 
-    // 几何解析需要 block 坐标；极少数机型 ML Kit 只给出纯文本无坐标时，
+    // 几何解析需要 block 坐标；识别结果只给出纯文本无坐标时，
     // 无法做几何分列。这种情况明确返回空 + 保留 text 供调试，
     // 不再退回旧文本解析（宁可让用户重拍，也不静默产出可能错位的数据）。
     if (blocks.isEmpty) {
@@ -100,101 +105,48 @@ class OcrImportService {
     );
   }
 
-  /// ML Kit 识别（返回 line 级坐标 + 文本，用于横向解析）。
-  ///
-  /// 关键点：不要使用 recognizedText.blocks 作为解析单元，block 可能包含多行，
-  /// 支付宝持仓页必须用 line 级别坐标才能稳定分组。
-  static Future<_MlKitOcrResult> _recognizeWithMlKit(
+  /// 端侧 PP-OCR 识别(flutter_onnxruntime + 自写前后处理)。
+  /// 返回 text + blocks + 尺寸，下游几何解析保持不变。
+  static Future<_OcrEngineResult> _recognizeWithPpocr(
     String imagePath,
     OcrImportProgress? onProgress,
   ) async {
-    final recognizer = TextRecognizer(script: TextRecognitionScript.chinese);
-    try {
-      onProgress?.call(0.4, '识别文字中...');
+    onProgress?.call(0.4, '端侧识别中(PP-OCR)...');
+    await _ppocr.init();
+    final blocks = await _ppocr.recognize(imagePath);
+    final imageWidth = _ppocr.lastImageWidth.toDouble();
+    final imageHeight = _ppocr.lastImageHeight.toDouble();
+    debugPrint(
+        '[OCR] PP-OCR 识别 ${blocks.length} 块,平均置信度 ${_ppocr.lastAvgConfidence.toStringAsFixed(2)}');
 
-      double imageWidth = 1080.0;
-      double imageHeight = 0.0;
-      try {
-        final bytes = await File(imagePath).readAsBytes();
-        final codec = await ui.instantiateImageCodec(bytes);
-        final frame = await codec.getNextFrame();
-        imageWidth = frame.image.width.toDouble();
-        imageHeight = frame.image.height.toDouble();
-        frame.image.dispose();
-      } catch (e) {
-        debugPrint('[OCR] 读取图片尺寸失败，使用坐标估算: $e');
-      }
-
-      final inputImage = InputImage.fromFilePath(imagePath);
-      final recognizedText = await recognizer.processImage(inputImage);
-
-      final blocks = <OcrBlock>[];
-      for (final block in recognizedText.blocks) {
-        for (final line in block.lines) {
-          final text = line.text.trim();
-          if (text.isEmpty) continue;
-          final rect = line.boundingBox;
-          blocks.add(OcrBlock(
-            text: text,
-            left: rect.left,
-            top: rect.top,
-            right: rect.right,
-            bottom: rect.bottom,
-          ));
-          if (rect.right > imageWidth) imageWidth = rect.right;
-        }
-      }
-
-      // 极少数机型 line 为空时，退回 block 级数据，避免直接崩掉。
-      if (blocks.isEmpty) {
-        for (final block in recognizedText.blocks) {
-          final text = block.text.trim();
-          if (text.isEmpty) continue;
-          final rect = block.boundingBox;
-          blocks.add(OcrBlock(
-            text: text,
-            left: rect.left,
-            top: rect.top,
-            right: rect.right,
-            bottom: rect.bottom,
-          ));
-          if (rect.right > imageWidth) imageWidth = rect.right;
-        }
-      }
-
-      final blockMaps = blocks
-          .map((b) => <String, dynamic>{
-                'text': b.text,
-                'left': b.left,
-                'top': b.top,
-                'right': b.right,
-                'bottom': b.bottom,
-                'cx': b.centerx,
-                'cy': b.centery,
-              })
-          .toList();
-      final text = mergeMlKitBlocks(blockMaps);
-
-      await _writeBlocksDump(
-        imageWidth: imageWidth,
-        imageHeight: imageHeight,
-        blockMaps: blockMaps,
-      );
-
-      return _MlKitOcrResult(
-        text: text,
-        blocks: blocks,
-        imageWidth: imageWidth,
-        imageHeight: imageHeight,
-      );
-    } finally {
-      await recognizer.close();
-    }
+    final blockMaps = blocks
+        .map((b) => <String, dynamic>{
+              'text': b.text,
+              'left': b.left,
+              'top': b.top,
+              'right': b.right,
+              'bottom': b.bottom,
+              'cx': b.centerx,
+              'cy': b.centery,
+            })
+        .toList();
+    final text = mergeOcrBlocks(blockMaps);
+    await _writeBlocksDump(
+      imageWidth: imageWidth,
+      imageHeight: imageHeight,
+      blockMaps: blockMaps,
+    );
+    return _OcrEngineResult(
+      text: text,
+      blocks: blocks,
+      imageWidth: imageWidth,
+      imageHeight: imageHeight,
+    );
   }
 
-  /// 合并 MLKit blocks（同行合并）。
+  /// 将同一行的 OCR 文本块按横坐标合并。
   @visibleForTesting
-  static String mergeMlKitBlocks(List<Map<String, dynamic>> blocks) {
+  static String mergeOcrBlocks(List<Map<String, dynamic>> blocks) {
     if (blocks.isEmpty) return '';
 
     final heights = blocks
@@ -285,13 +237,13 @@ class OcrImportException implements Exception {
   String toString() => message;
 }
 
-class _MlKitOcrResult {
+class _OcrEngineResult {
   final String text;
   final List<OcrBlock> blocks;
   final double imageWidth;
   final double imageHeight;
 
-  const _MlKitOcrResult({
+  const _OcrEngineResult({
     required this.text,
     required this.blocks,
     required this.imageWidth,

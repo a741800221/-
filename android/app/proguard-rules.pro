@@ -9,10 +9,7 @@
 -dontwarn io.flutter.embedding.**
 -ignorewarnings
 
-# ML Kit Text Recognition - Chinese only
--keep class com.google.mlkit.vision.text.** { *; }
 -keep class com.google.android.gms.internal.** { *; }
--dontwarn com.google.mlkit.vision.text.chinese.**
 
 # Native methods
 -keepclasseswithmembernames class * {
