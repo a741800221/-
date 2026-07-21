@@ -1,23 +1,21 @@
 import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+
+import '../../../core/di/injection.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../domain/entities/fund_entity.dart';
 import '../../../domain/repositories/fund_repository.dart';
-import '../../../core/di/injection.dart';
-import '../../../utils/ocr/fund_name_normalizer.dart';
+import '../../../utils/ocr/fund_directory.dart';
 import '../../../utils/ocr/ocr_import_service.dart';
 import '../../../utils/ocr_service.dart';
 import '../../bloc/holdings/holdings_bloc.dart';
 import '../../bloc/holdings/holdings_event.dart';
-
-/// 对OCR识别的基金名做字形纠错——统一委托 normalizer,规则只维护一份。
-/// (旧页面本地映射已废除:与 FundNameNormalizer 重复,且 '技指数'→'指数'
-///  条目会把"生物科技指数"腐蚀成"生物科指数",真机日志已捕获此 bug。)
-String _correctOcrName(String name) =>
-    FundNameNormalizer.applyOcrCorrections(name);
+import '../../widgets/state_views.dart';
 
 /// 导入操作类型
 enum ImportOperationType {
@@ -27,26 +25,12 @@ enum ImportOperationType {
   convert, // 转换
 }
 
-/// 截图导入持仓页面
-/// 4个步骤：选择图片 → 识别中 → 预览确认 → 导入中
-/// 分段式匹配引擎的段结构体
-/// OCR文本块的坐标信息
-class _FundNameSegments {
-  final String company; // 基金公司名（2-4字）
-  final String? topic; // 板块/主题特征词
-  final String? typeTag; // 类型标签（混合型/债券型/货币型...）
-  final String? suffix; // 分类后缀（A/B/C/D...）
-
-  _FundNameSegments({
-    required this.company,
-    this.topic,
-    this.typeTag,
-    this.suffix,
-  });
-
-  bool get isEmpty => company.isEmpty && topic == null;
-}
-
+/// 截图导入持仓页面:选择图片 → 识别中 → 预览确认 → 导入中。
+///
+/// 匹配层(2026-07-21 重写):本地基金全目录([FundDirectory],2.7万只)
+/// 模糊匹配取代旧「逐关键词打搜索 API」——毫秒级、离线可用、排序可控。
+/// 每行携带 top-5 候选与「原图对照条」,点行弹候选面板一键改判;
+/// 网络搜索只作为候选面板里的手动兜底。
 class ScreenshotImportPage extends StatefulWidget {
   const ScreenshotImportPage({super.key});
 
@@ -59,28 +43,54 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
   String? _imagePath;
   double _ocrProgress = 0;
   String _ocrStatus = '';
-  String _rawOcrText = ''; // 调试用：原始OCR文本
+  String _rawOcrText = '';
   List<_EnhancedHoldingItem> _holdings = [];
-  bool _selectAll = true;
+  bool _showStrips = true;
   final _imagePicker = ImagePicker();
 
-  /// _trySimpleMatch 的旁路输出：上次匹配是否为“份额推断”（OCR 无后缀时
-  /// 优先取 C 类）。true 表示该匹配不确定，需人工确认。
-  bool _lastMatchInferred = false;
+  @override
+  void initState() {
+    super.initState();
+    // 目录预热 + 后台静默刷新(7 天 TTL,失败用内置快照)。
+    FundDirectory.instance.ensureLoaded().then((_) {
+      FundDirectory.instance.refreshIfStale();
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final h in _holdings) {
+      h.disposeControllers();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-
       appBar: AppBar(
-
-        elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.close),
           onPressed: () => context.pop(),
         ),
-        title: const Text('截图导入持仓'),
-        centerTitle: true,
+        title: const Text('识图导入'),
+        actions: [
+          if (_step == _ImportStep.preview) ...[
+            IconButton(
+              tooltip: '原图对照条',
+              icon: Icon(
+                _showStrips ? Icons.image : Icons.image_not_supported_outlined,
+                size: 20,
+              ),
+              onPressed: () => setState(() => _showStrips = !_showStrips),
+            ),
+            IconButton(
+              tooltip: 'OCR原文',
+              icon: const Icon(Icons.data_object, size: 20),
+              onPressed: _showRawTextSheet,
+            ),
+          ],
+        ],
       ),
       body: _buildBody(),
     );
@@ -99,53 +109,70 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
     }
   }
 
-  // ── 步骤1：选择图片 ────────────────────────────────────────
+  // ── 步骤1:选择图片 ────────────────────────────────────────
   Widget _buildUploadStep() {
-    return Column(
-      children: [
-        Expanded(
-          child: Center(
+    final brand = AppTheme.brandOf(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        children: [
+          Expanded(
             child: Column(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.photo_library_outlined,
-                    size: 64, color: AppTheme.textMutedOf(context)),
-                SizedBox(height: 16),
-                Text('选择持仓截图',
+                Container(
+                  width: 88,
+                  height: 88,
+                  decoration: BoxDecoration(
+                    color: brand.withValues(alpha: 0.08),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.document_scanner_outlined,
+                      size: 40, color: brand),
+                ),
+                const SizedBox(height: 20),
+                Text('导入持仓截图',
                     style: TextStyle(
                         fontSize: 18,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         color: AppTheme.textPrimaryOf(context))),
-                SizedBox(height: 8),
-                Text('支持支付宝、天天基金等平台截图',
-                    style:
-                        TextStyle(fontSize: 14, color: AppTheme.textSecondaryOf(context))),
+                const SizedBox(height: 8),
+                Text('支持支付宝、微信、天天基金的持仓页长截图',
+                    style: TextStyle(
+                        fontSize: 13,
+                        color: AppTheme.textSecondaryOf(context))),
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.lock_outline,
+                        size: 13, color: AppTheme.textMutedOf(context)),
+                    const SizedBox(width: 4),
+                    Text('全程本地识别,截图不离开手机',
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textMutedOf(context))),
+                  ],
+                ),
               ],
             ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Expanded(
-                  child: _UploadButton(
-                icon: Icons.camera_alt_outlined,
-                label: '拍照',
-                onTap: () => _pickImage(ImageSource.camera),
-              )),
-              const SizedBox(width: 16),
-              Expanded(
-                  child: _UploadButton(
-                icon: Icons.photo_outlined,
-                label: '相册',
-                onTap: () => _pickImage(ImageSource.gallery),
-              )),
-            ],
+          _UploadButton(
+            icon: Icons.photo_outlined,
+            label: '从相册选择',
+            primary: true,
+            onTap: () => _pickImage(ImageSource.gallery),
           ),
-        ),
-        const SizedBox(height: 24),
-      ],
+          const SizedBox(height: 10),
+          _UploadButton(
+            icon: Icons.camera_alt_outlined,
+            label: '拍摄屏幕',
+            primary: false,
+            onTap: () => _pickImage(ImageSource.camera),
+          ),
+          SizedBox(height: 20 + MediaQuery.of(context).padding.bottom),
+        ],
+      ),
     );
   }
 
@@ -153,9 +180,7 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
     try {
       final image = await _imagePicker.pickImage(
         source: source,
-        // 收紧尺寸上限：原 4096×16384 对长截图会解码出 ~256MB 位图，
-        // 叠加 ML Kit 模型在低内存设备(如模拟器)上易触发 OOM 闪退白屏。
-        // 2048×8192 对持仓截图的 OCR 识别已足够清晰，内存降至约 1/8。
+        // 收紧尺寸上限:长截图全尺寸解码会到 ~256MB 位图,低内存设备易 OOM。
         maxWidth: 2048,
         maxHeight: 8192,
         imageQuality: 88,
@@ -164,6 +189,8 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
       if (!mounted) return;
       setState(() {
         _imagePath = image.path;
+        _ocrProgress = 0;
+        _ocrStatus = '';
         _step = _ImportStep.recognizing;
       });
       await _startOcr(image.path);
@@ -174,40 +201,47 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
     }
   }
 
-  // ── 步骤2：识别中 ────────────────────────────────────────
+  // ── 步骤2:识别中 ────────────────────────────────────────
   Widget _buildRecognizingStep() {
-    return Column(
-      children: [
-        Expanded(
-          child: _imagePath != null
-              ? ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.file(File(_imagePath!),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) =>
-                          const Icon(Icons.broken_image, size: 64)),
-                )
-              : const SizedBox(),
-        ),
-        const SizedBox(height: 24),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32),
-          child: Column(
-            children: [
-              LinearProgressIndicator(
-                value: _ocrProgress,
-                backgroundColor: AppTheme.borderOf(context),
-                valueColor: const AlwaysStoppedAnimation(AppTheme.primary),
-              ),
-              const SizedBox(height: 12),
-              Text(_ocrStatus.isEmpty ? '正在识别...' : _ocrStatus,
-                  style: TextStyle(
-                      fontSize: 14, color: AppTheme.textSecondaryOf(context))),
-            ],
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        children: [
+          Expanded(
+            child: _imagePath != null
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                    child: Image.file(File(_imagePath!),
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) =>
+                            const Icon(Icons.broken_image, size: 64)),
+                  )
+                : const SizedBox(),
           ),
-        ),
-        const SizedBox(height: 32),
-      ],
+          const SizedBox(height: 20),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+            child: LinearProgressIndicator(
+              value: _ocrProgress <= 0 ? null : _ocrProgress,
+              minHeight: 6,
+              backgroundColor: AppTheme.borderLightOf(context),
+              valueColor: AlwaysStoppedAnimation(AppTheme.brandOf(context)),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(_ocrStatus.isEmpty ? '正在识别...' : _ocrStatus,
+              style: TextStyle(
+                  fontSize: 13,
+                  color: AppTheme.textSecondaryOf(context),
+                  fontFeatures: AppTheme.tabularFigures)),
+          const SizedBox(height: 6),
+          TextButton(
+            onPressed: () => OcrImportService.cancel(),
+            child: const Text('取消'),
+          ),
+          SizedBox(height: MediaQuery.of(context).padding.bottom),
+        ],
+      ),
     );
   }
 
@@ -227,38 +261,29 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
       if (!mounted) return;
       _rawOcrText = result.text;
 
-      if (result.text.trim().isEmpty && result.blocks.isEmpty) {
-        _showError('未识别到文字，请确保截图清晰');
-        setState(() => _step = _ImportStep.upload);
-        return;
-      }
-
-      final parsed = result.holdings;
-
-      // 即使解析失败也跳转到 preview，方便看调试面板。
-      if (parsed.isEmpty) {
+      if (result.holdings.isEmpty) {
         setState(() {
           _holdings = [];
           _step = _ImportStep.preview;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('未识别到持仓信息，请查看调试面板'),
+            content: Text('未识别到持仓信息,可查看 OCR 原文排查'),
             behavior: SnackBarBehavior.floating,
           ),
         );
         return;
       }
 
-      final existingCodes = await _getExistingHoldingCodes();
-      final enhanced = await _enhanceHoldings(parsed, existingCodes);
+      final enhanced = await _enhanceHoldings(result);
 
       if (!mounted) return;
       setState(() {
         _holdings = enhanced;
         _step = _ImportStep.preview;
-        _selectAll = true;
       });
+    } on PpocrCancelled {
+      if (mounted) setState(() => _step = _ImportStep.upload);
     } catch (e, stack) {
       debugPrint('[OCR] 异常: $e\n$stack');
       if (mounted) {
@@ -268,489 +293,178 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
     }
   }
 
-  Future<Set<String>> _getExistingHoldingCodes() async {
-    try {
-      final repo = getIt<FundRepository>();
-      final holdings = await repo.getHoldings();
-      return holdings.map((h) => h.code).toSet();
-    } catch (_) {
-      return {};
-    }
-  }
-
-  /// ══════════════════════════════════════════════════════════════
-  /// 分段式匹配引擎
-  /// 支付宝基金名结构：公司 + 板块/主题 + 类型 + 分类(A/C/...)
-  /// 每段独立验证 → 组合命中越多置信度越高 → 趋近100%准确
-  /// ══════════════════════════════════════════════════════════════
-
-  /// 将OCR名称分解为各字段
-  _FundNameSegments _parseOcrSegments(String name) {
-    if (name.isEmpty) {
-      return _FundNameSegments(company: '');
-    }
-
-    var s = name.trim();
-    // 分类后缀（C / D / E / F...）
-    String? suffix;
-    if (s.length >= 2) {
-      final lastChar = s[s.length - 1];
-      if (RegExp(r'^[a-zA-Z]$').hasMatch(lastChar)) {
-        suffix = lastChar;
-        s = s.substring(0, s.length - 1);
-      }
-    }
-    // 去除常见类型后缀（越往后越通用）
-    const typeSuffixes = [
-      '灵活配置混合',
-      '定期开放债券',
-      '混合型',
-      '债券型',
-      '货币型',
-      '股票型',
-      '股票',
-      '指数型',
-      'lof',
-      'qdii',
-      '混合',
-      '债券',
-      '货币',
-      '发起式',
-    ];
-    String? typeTag;
-    for (final t in typeSuffixes) {
-      if (s.length > t.length && s.endsWith(t)) {
-        typeTag = t;
-        s = s.substring(0, s.length - t.length);
-        break;
-      }
-    }
-    // 板块特征词：长词优先匹配（越具体越准确）
-    // ★ 排序：更长的特异性词优先，避免短词误匹配
-    const featureWords = [
-      // 长特征词（5字+）
-      '恒生科技', '新能源车', '医疗服务', '医疗器械', '人工智能', '食品饮料',
-      '有色金属', '绝对收益', '金银珠宝', '房地产', '纳斯达克', '标普500',
-      '沪深300', '中证500', '中证1000', '高端制造', '先进制造',
-      // 4字特征词
-      '高端装备', '产业先锋', '优势产业', '新能源', '半导体', '光伏', '白酒',
-      '创业板', '科创板', '互联网', '消费', '银行', '证券', '煤炭',
-      // 3字特征词
-      '碳中和', '新丝路', '低碳', '军工', '价值', '成长', '红利', '量化',
-      // 2字特征词
-      '港股', '美股', '互联', '优选', '精选', '农业', '家电', '汽车', '医药', '环保',
-      '阿尔法',
-    ];
-    String? topic;
-    for (final fw in featureWords) {
-      if (s.contains(fw)) {
-        topic = fw;
-        break;
-      }
-    }
-    // 公司名 = 去掉板块后的前缀（通常2-8字）
-    // ★ 不再截断为4字 — 保留完整公司名以提高区分度
-    String company = topic != null ? s.split(topic)[0] : s;
-    company = company.trim();
-    if (company.length > 8) company = company.substring(0, 8);
-    return _FundNameSegments(
-      company: company,
-      topic: topic,
-      typeTag: typeTag,
-      suffix: suffix,
-    );
-  }
-
-  /// 一层匹配：用中文全名直接搜索，后缀匹配（简单直接）
-  /// 返回匹配的 FundInfo，失败返回 null → 触发二层分段匹配
-  Future<FundInfo?> _trySimpleMatch(String ocrName) async {
-    // 1. 提取结尾英文后缀（A/C/B...）
-    String chinesePart = ocrName.trim();
-    String? suffix;
-    if (chinesePart.length >= 2) {
-      final last = chinesePart[chinesePart.length - 1];
-      if (RegExp(r'^[a-zA-Z]$').hasMatch(last)) {
-        suffix = last.toUpperCase();
-        chinesePart = chinesePart.substring(0, chinesePart.length - 1);
-      }
-    }
-    // 2. 清理特殊字符，保留中文和数字
-    chinesePart = chinesePart
-        .replaceAll(RegExp(r'[()（）\[\]【】\-—\s]'), '')
-        .replaceAll(RegExp(r'(lof|qdii?|发起式)', caseSensitive: false), '')
-        .trim();
-    if (chinesePart.length < 3) return null;
-
-    // 3. 先尝试原样搜索，失败则尝试 "联接"→"ETF联接" 变体
-    final searchKeys = <String>[chinesePart];
-    if (chinesePart.contains('联接') && !chinesePart.contains('ETF联接')) {
-      searchKeys.add(chinesePart.replaceAll('联接', 'ETF联接'));
-    }
-
-    for (final key in searchKeys) {
-      try {
-        final results = await getIt<FundRepository>()
-            .searchFund(key)
-            .timeout(const Duration(seconds: 5));
-        final funds =
-            results.where((r) => RegExp(r'^\d{6}$').hasMatch(r.code)).toList();
-        if (funds.isEmpty) continue;
-
-        debugPrint(
-            '[SimpleMatch] key="$key" → ${funds.length} results, suffix="$suffix"');
-
-        // 4. 后缀匹配：
-        //   OCR 名带后缀(A/C/…) → 精确匹配对应份额，高置信。
-        //   OCR 名无后缀 → 不盲取第一条(第一条常是 A 类，而支付宝散户持仓
-        //     绝大多数是 C 类，盲取会对错份额)。若候选里有同名 C 类则优先选它，
-        //     并标记 inferredShare=true 让上层降为需人工确认。
-        if (suffix != null) {
-          final suffixMatch = funds.firstWhere(
-            (f) => f.name.endsWith(suffix!),
-            orElse: () => funds.first,
-          );
-          debugPrint(
-              '[SimpleMatch] ✅ suffix "$suffix" → ${suffixMatch.code} ${suffixMatch.name}');
-          _lastMatchInferred = false;
-          return suffixMatch;
-        }
-        // 无后缀：优先 C 类（支付宝默认份额），退而取第一条，均标记为推断。
-        final cShare = funds.firstWhere(
-          (f) => f.name.endsWith('C'),
-          orElse: () => funds.first,
-        );
-        _lastMatchInferred = true;
-        debugPrint(
-            '[SimpleMatch] ⚠️ 无后缀，推断份额 → ${cShare.code} ${cShare.name} (需人工确认)');
-        return cShare;
-      } catch (e) {
-        debugPrint('[SimpleMatch] key="$key" FAILED: $e');
-      }
-    }
-    debugPrint(
-        '[SimpleMatch] ❌ "$chinesePart" not found → fallback to segments');
-    return null;
-  }
-
-  /// 用各段组合搜索API，返回候选列表（搜集所有key的搜索结果用于打分选最佳）
-  Future<List<FundInfo>> _searchBySegments(
-      _FundNameSegments seg, String fullOcrName) async {
-    // ★ 完整OCR名预处理
-    final cleanOcr = fullOcrName
-        .replaceAll(RegExp(r'[()（）\[\]【】\-—]'), '')
-        .replaceAll(RegExp(r'(lof|qdii?|etf|发起式)', caseSensitive: false), '')
-        .trim();
-
-    // 搜索关键词组合
-    final List<String> keys = [];
-    if (seg.company.isNotEmpty && seg.topic != null) {
-      keys.addAll(['${seg.company}${seg.topic}', seg.topic!, seg.company]);
-      // 渐进式去前缀：OCR可能把公司名首字读错，去掉首字再搜
-      // 例如 "云利高端装备" → "利高端装备" 能匹配到 "宏利高端装备"
-      if (seg.company.length > 1) {
-        keys.add('${seg.company.substring(1)}${seg.topic}');
-      }
-      if (seg.typeTag != null && seg.typeTag!.length >= 2) {
-        keys.add('${seg.topic}${seg.typeTag}');
-      }
-      // 回退：OCR名去掉公司前缀，作为更精确的搜索键
-      // 例："东方阿尔法瑞享混合c" → "阿尔法瑞享混合c" 能命中排名靠后的基金
-      final withoutCompany = cleanOcr.startsWith(seg.company)
-          ? cleanOcr.substring(seg.company.length)
-          : cleanOcr;
-      if (withoutCompany.length >= 3 && withoutCompany != seg.topic) {
-        keys.add(withoutCompany);
-      }
-    } else if (seg.topic != null) {
-      keys.add(seg.topic!);
-    } else if (seg.company.isNotEmpty) {
-      keys.add(seg.company);
-    }
-
-    if (cleanOcr.length >= 3) {
-      keys.insert(0, cleanOcr);
-    }
-
-    // ★ 搜集所有key的搜索结果，不提前返回第一个
-    final allResults = <String, FundInfo>{};
-    for (final key in keys) {
-      if (key.length < 2) continue;
-      try {
-        final results = await getIt<FundRepository>()
-            .searchFund(key)
-            .timeout(const Duration(seconds: 5));
-        int added = 0;
-        for (final r in results) {
-          // ★ 只保留基金代码（6位数字），排除股票/指数等杂项结果
-          if (RegExp(r'^\d{6}$').hasMatch(r.code)) {
-            allResults[r.code] = r; // 去重
-            added++;
-          }
-        }
-        debugPrint(
-            '[Import-Search] key="$key" got ${results.length} raw → $added fund codes kept (total unique: ${allResults.length})');
-      } catch (e) {
-        debugPrint('[Import-Search] key="$key" FAILED: $e');
-      }
-    }
-    debugPrint('[Import-Search] Final candidates: ${allResults.length}');
-    return allResults.values.toList();
-  }
-
-  /// 评分：各段独立命中得分，组合命中额外加分
-  /// 得分 >= 4 表示高置信度，公司名必须命中
-  int _scoreBySegments(_FundNameSegments seg, String apiName) {
-    if (apiName.isEmpty) return 0;
-    final company = seg.company;
-    final topic = seg.topic;
-    final typeTag = seg.typeTag;
-    final suffix = seg.suffix;
-    int score = 0;
-    // 公司名命中 +5
-    if (company.isNotEmpty && apiName.contains(company)) score += 5;
-    // 板块特征词命中 +4
-    if (topic != null && apiName.contains(topic)) score += 4;
-    // 类型匹配 +2（模糊也 +1）
-    if (typeTag != null) {
-      if (apiName.contains(typeTag)) {
-        score += 2;
-      } else if (typeTag == '混合' &&
-          (apiName.contains('混合型') || apiName.contains('灵活配置'))) {
-        score += 1;
-      }
-    }
-    // 分类后缀命中（C/A/D）+2
-    if (suffix != null && apiName.endsWith(suffix)) score += 2;
-    // 公司+板块同时命中 → 强信号，+5
-    if (company.isNotEmpty &&
-        topic != null &&
-        apiName.contains(company) &&
-        apiName.contains(topic)) {
-      score += 5;
-    }
-    return score;
-  }
-
-  /// 归一化名称，只保留汉字、字母、数字，用于字符重合度计算
-  static String _normalizeForOverlap(String name) {
-    // 去掉所有非汉字/字母/数字 + 常见OCR残留 (LOF)/(QDI)/(QDII)/(ETF) 等
-    return name
-        .replaceAll(RegExp(r'[^一-龥a-zA-Z0-9]'), '')
-        .toLowerCase()
-        .replaceAll(RegExp(r'lof|qdii?|etf|发起式'), '')
-        .replaceAll(RegExp(r'\(|\)'), '');
-  }
-
-  /// 计算两个名字的字符级重合度（用于同分 tiebreaker）
-  /// 返回匹配的字符数
-  static int _charOverlap(String ocrName, String apiName) {
-    if (ocrName.isEmpty || apiName.isEmpty) return 0;
-    int overlap = 0;
-    final apiChars = apiName.split('');
-    for (final ch in ocrName.split('')) {
-      if (apiChars.contains(ch)) overlap++;
-    }
-    return overlap;
-  }
-
+  /// ── 匹配层:本地全目录 ────────────────────────────────────
+  ///
+  /// 判定规则(分数来自 [FundDirectory.match]):
+  ///   ≥0.93 且后缀明确        → 直接采信(置信 0.92)
+  ///   ≥0.86                  → 采信;若属「无后缀推断 C 类」→ 标人工确认
+  ///   0.70~0.86              → 试探采信 + 标人工确认(置信 0.55)
+  ///   <0.70 / 无候选          → 不采信,保留 OCR 名,归「待确认」组
   Future<List<_EnhancedHoldingItem>> _enhanceHoldings(
-      List<RecognizedHolding> parsed, Set<String> existingCodes) async {
-    debugPrint(
-        '[Import] ═══ _enhanceHoldings V2.1 (overlap guard) ═══ ${parsed.length}条待匹配');
-    // 并行处理所有基金
-    final items = await Future.wait(
-      parsed.map((h) async {
-        final item = _EnhancedHoldingItem(
-          code: h.code,
-          name: h.name,
-          amount: h.amount,
-          confidence: h.confidence,
-          needsCodeMatch: h.needsCodeMatch,
-          selected: h.amount > 0,
-          operationType: existingCodes.contains(h.code)
-              ? ImportOperationType.add
-              : ImportOperationType.sync,
-          yesterdayProfit: h.yesterdayProfit,
-          holdingProfit: h.holdingProfit,
-          holdingProfitRate: h.holdingProfitRate,
-        );
+      OcrImportResult result) async {
+    await FundDirectory.instance.ensureLoaded();
+    final dir = FundDirectory.instance;
+    debugPrint('[Import] ═══ 本地目录匹配 ═══ ${result.holdings.length} 条待匹配');
 
-        try {
-          // 有代码 → 精确搜代码
-          if (h.code.isNotEmpty) {
-            final results = await getIt<FundRepository>()
-                .searchFund(h.code)
-                .timeout(const Duration(seconds: 5));
-            if (results.isNotEmpty) {
-              final match = results.first;
-              item.fundCode = match.code;
-              item.fundName = match.name;
-              item.code = match.code;
-              item.needsCodeMatch = false;
-              item.name = match.name;
-            }
-          }
-          // 无代码 → 匹配策略：
-          // 一层：中文全名搜索 + 后缀匹配（简单直接）
-          // 二层：分段式回退（处理OCR差异/排名靠后的基金）
-          else if (h.name.length >= 3) {
-            _lastMatchInferred = false;
-            final matched = await _trySimpleMatch(h.name);
-            if (matched != null) {
-              item.fundCode = matched.code;
-              item.fundName = matched.name;
-              item.code = matched.code;
-              item.name = matched.name;
-              // 份额推断(OCR 无后缀→猜 C)不算确定匹配：保留 needsCodeMatch
-              // 并压低置信度，UI 会把它归入需人工确认，不静默导入。
-              if (_lastMatchInferred) {
-                item.needsCodeMatch = true;
-                item.confidence = 0.4;
-              } else {
-                item.needsCodeMatch = false;
-              }
+    final items = <_EnhancedHoldingItem>[];
+    for (var i = 0; i < result.holdings.length; i++) {
+      final h = result.holdings[i];
+      final item = _EnhancedHoldingItem(
+        code: h.code,
+        name: h.name,
+        ocrName: h.name,
+        amount: h.amount,
+        confidence: h.confidence,
+        needsCodeMatch: h.needsCodeMatch,
+        selected: h.amount > 0,
+        yesterdayProfit: h.yesterdayProfit,
+        holdingProfit: h.holdingProfit,
+        holdingProfitRate: h.holdingProfitRate,
+        strip: i < result.strips.length ? result.strips[i] : null,
+      );
+
+      if (h.name.length >= 3) {
+        final candidates = dir.match(h.name);
+        item.candidates = candidates;
+        if (candidates.isNotEmpty) {
+          final top = candidates.first;
+          final ocrHasSuffix =
+              RegExp(r'[A-Za-z]$').hasMatch(h.name.trim());
+          final inferred = !ocrHasSuffix &&
+              RegExp(r'[A-Za-z]$').hasMatch(top.name.trim());
+          debugPrint(
+              '[Import] OCR="${h.name}" → ${top.code} ${top.name} '
+              'score=${top.score.toStringAsFixed(2)} inferred=$inferred');
+
+          if (top.score >= 0.86) {
+            item.code = top.code;
+            item.fundCode = top.code;
+            item.name = top.name;
+            item.fundName = top.name;
+            item.inferredShare = inferred;
+            if (inferred) {
+              item.needsCodeMatch = true;
+              item.confidence = 0.55;
             } else {
-              // 二层回退：分段式搜索
-              final correctedName = _correctOcrName(h.name);
-              final seg = _parseOcrSegments(correctedName);
-              final results = await _searchBySegments(seg, correctedName);
-              if (results.isNotEmpty) {
-                int bestIdx = 0, bestScore = 0;
-                for (int i = 0; i < results.length; i++) {
-                  try {
-                    final s = _scoreBySegments(seg, results[i].name);
-                    if (s > bestScore) {
-                      bestScore = s;
-                      bestIdx = i;
-                    } else if (s == bestScore && bestScore > 0) {
-                      final curOverlap =
-                          _charOverlap(correctedName, results[i].name);
-                      final bestOverlap =
-                          _charOverlap(correctedName, results[bestIdx].name);
-                      if (curOverlap > bestOverlap) {
-                        bestIdx = i;
-                      } else if (curOverlap == bestOverlap) {
-                        // 重叠度相同时，优先人民币份额
-                        if (results[i].name.contains('人民币') &&
-                            !results[bestIdx].name.contains('人民币')) {
-                          bestIdx = i;
-                        }
-                      }
-                    }
-                  } catch (e) {
-                    debugPrint(
-                        '[Import] _scoreBySegments failed for "${results[i].name}": $e');
-                  }
-                }
-                if (bestScore >= 4 && bestIdx < results.length) {
-                  final match = results[bestIdx];
-                  final ocrPure =
-                      _normalizeForOverlap(correctedName); // 用纠正后的名算重叠度
-                  final matchPure = _normalizeForOverlap(match.name);
-                  final overlap = _charOverlap(ocrPure, matchPure);
-                  final jaccard = overlap > 0
-                      ? overlap / (ocrPure.length + matchPure.length - overlap)
-                      : 0.0;
-                  debugPrint(
-                      '[Import] OCR="$ocrPure"(${ocrPure.length}字) -> API="$matchPure"(${matchPure.length}字) score=$bestScore overlap=$overlap jaccard=${jaccard.toStringAsFixed(2)}');
-                  const minJaccard = 0.65;
-                  final minOverlapForShort =
-                      (ocrPure.length * 0.5).ceil().clamp(3, 10);
-                  if (jaccard >= minJaccard && overlap >= minOverlapForShort) {
-                    item.fundCode = match.code;
-                    item.fundName = match.name;
-                    item.code = match.code;
-                    item.needsCodeMatch = false;
-                    item.name = match.name;
-                  } else {
-                    debugPrint(
-                        '[Import] ❌低相似度拒绝: jaccard=${jaccard.toStringAsFixed(2)}<$minJaccard overlap=$overlap<$minOverlapForShort');
-                  }
-                } else {
-                  debugPrint(
-                      '[Import] 未匹配: OCR="${h.name}" bestScore=$bestScore (需要>=4)');
-                }
-              }
+              item.needsCodeMatch = false;
+              item.confidence = top.score >= 0.93 ? 0.92 : 0.8;
             }
+          } else if (top.score >= 0.70) {
+            item.code = top.code;
+            item.fundCode = top.code;
+            item.name = top.name;
+            item.fundName = top.name;
+            item.inferredShare = inferred;
+            item.needsCodeMatch = true;
+            item.confidence = 0.55;
+          } else {
+            item.needsCodeMatch = true;
+            item.confidence = 0.35;
           }
-        } catch (_) {}
-
-        return item;
-      }),
-    );
-
+        } else {
+          item.needsCodeMatch = true;
+          item.confidence = 0.35;
+        }
+      }
+      items.add(item);
+    }
     return items;
   }
 
-// ── 步骤3：预览确认 ────────────────────────────────────────
+  // ── 步骤3:预览确认 ────────────────────────────────────────
   Widget _buildPreviewStep() {
+    final needConfirm =
+        _holdings.where((h) => h.needsCodeMatch || h.code.isEmpty).toList();
+    final matched =
+        _holdings.where((h) => !h.needsCodeMatch && h.code.isNotEmpty).toList();
+    final total = _holdings.fold<double>(0, (s, h) => s + h.amount);
+    final allSelected = _holdings.isNotEmpty &&
+        _holdings.where((h) => h.amount > 0).every((h) => h.selected);
+
     return Column(
       children: [
-        // ═══ 调试面板：原始OCR文本 ══════════════════════
-        if (_rawOcrText.isNotEmpty)
-          Container(
-            margin: const EdgeInsets.all(8),
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF5F5DC),
-              border: Border.all(color: const Color(0xFFCCCC00)),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('🔍 OCR原始文本（调试）',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF666600))),
-                const SizedBox(height: 4),
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 120),
-                  child: SingleChildScrollView(
-                    child: SelectableText(_rawOcrText,
-                        style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF333300),
-                            fontFamily: 'monospace')),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        // ═══ 记录计数条 ═══════════════════════════════
+        // 汇总条
         Container(
-          padding: const EdgeInsets.all(12),
-          color: AppTheme.surfaceElevated(context),
+          margin: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppTheme.surfaceCard(context),
+            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+            boxShadow: AppTheme.cardShadow(Theme.of(context).brightness),
+          ),
           child: Row(
             children: [
-              Text('识别到 ${_holdings.length} 条记录',
-                  style: TextStyle(
-                      fontSize: 14, color: AppTheme.textSecondaryOf(context))),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Text('识别 ${_holdings.length} 只',
+                        style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textPrimaryOf(context))),
+                    if (needConfirm.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      Text('待确认 ${needConfirm.length}',
+                          style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.statusWarning)),
+                    ],
+                  ]),
+                  const SizedBox(height: 2),
+                  Text('合计 ${AppTheme.formatMoney(total)}',
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.textSecondaryOf(context),
+                          fontFeatures: AppTheme.tabularFigures)),
+                ],
+              ),
               const Spacer(),
-              TextButton(
-                  onPressed: _toggleSelectAll,
-                  child: Text(_selectAll ? '取消全选' : '全选')),
+              TextAction(
+                label: allSelected ? '取消全选' : '全选',
+                onTap: () {
+                  setState(() {
+                    for (final h in _holdings) {
+                      if (h.amount > 0) h.selected = !allSelected;
+                    }
+                  });
+                },
+              ),
             ],
           ),
         ),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(12),
-            itemCount: _holdings.length,
-            itemBuilder: (ctx, i) => _buildHoldingItem(i),
-          ),
+          child: _holdings.isEmpty
+              ? const EmptyStateView(
+                  icon: Icons.search_off, title: '未识别到持仓信息')
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                  children: [
+                    if (needConfirm.isNotEmpty) ...[
+                      _sectionLabel(
+                          '待确认(${needConfirm.length})', AppTheme.statusWarning),
+                      ...needConfirm.map(_buildHoldingCard),
+                    ],
+                    if (matched.isNotEmpty) ...[
+                      _sectionLabel('已匹配(${matched.length})', null),
+                      ...matched.map(_buildHoldingCard),
+                    ],
+                  ],
+                ),
         ),
+        // 底部操作栏
         Container(
           padding: EdgeInsets.only(
             left: 16,
             right: 16,
-            top: 12,
-            bottom: 12 + MediaQuery.of(context).padding.bottom,
+            top: 10,
+            bottom: 10 + MediaQuery.of(context).padding.bottom,
           ),
           decoration: BoxDecoration(
             color: AppTheme.surfaceElevated(context),
-            border: Border(top: BorderSide(color: AppTheme.borderOf(context))),
+            border:
+                Border(top: BorderSide(color: AppTheme.borderOf(context), width: 0.5)),
           ),
           child: Row(
             children: [
@@ -763,12 +477,11 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
               const SizedBox(width: 12),
               Expanded(
                 flex: 2,
-                child: ElevatedButton(
+                child: FilledButton(
                   onPressed: _selectedCount > 0 ? _confirmImport : null,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.brandOf(context),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
                   ),
                   child: Text('导入 $_selectedCount 只'),
                 ),
@@ -780,148 +493,136 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
     );
   }
 
+  Widget _sectionLabel(String text, Color? color) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
+      child: Text(text,
+          style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: color ?? AppTheme.textMutedOf(context))),
+    );
+  }
+
   int get _selectedCount =>
       _holdings.where((h) => h.selected && h.amount > 0).length;
 
-  void _toggleSelectAll() {
-    setState(() {
-      _selectAll = !_selectAll;
-      for (final h in _holdings) {
-        // 有金额的都可以选，不管有没有代码
-        if (h.amount > 0) h.selected = _selectAll;
-      }
-    });
-  }
-
-  Widget _buildHoldingItem(int index) {
-    final h = _holdings[index];
+  Widget _buildHoldingCard(_EnhancedHoldingItem h) {
     final isConvert = h.operationType == ImportOperationType.convert;
+    final showOcrName = h.fundName != null && h.ocrName != h.fundName;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        color: AppTheme.surfaceCard(context),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
         border: Border.all(
-          color: h.selected ? AppTheme.primary : AppTheme.borderOf(context),
-          width: h.selected ? 1.5 : 0.5,
+          color: h.selected
+              ? AppTheme.brandOf(context).withValues(alpha: 0.55)
+              : AppTheme.borderOf(context),
+          width: h.selected ? 1.2 : 0.5,
         ),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 主内容
           InkWell(
-            onTap: () {
-              // 有金额就能选，没代码的展示搜索
-              if (h.amount > 0) {
-                setState(() => h.selected = !h.selected);
-              }
-              if (h.code.isEmpty) {
-                setState(() => h.showSearch = !h.showSearch);
-              }
-            },
+            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+            onTap: () => _openCandidateSheet(h),
             child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(6, 8, 12, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Checkbox(
-                    value: h.selected,
-                    onChanged: h.amount > 0
-                        ? (v) => setState(() => h.selected = v ?? false)
-                        : null,
-                    activeColor: AppTheme.primary,
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 36,
+                        height: 32,
+                        child: Checkbox(
+                          value: h.selected,
+                          visualDensity: VisualDensity.compact,
+                          onChanged: h.amount > 0
+                              ? (v) =>
+                                  setState(() => h.selected = v ?? false)
+                              : null,
+                          activeColor: AppTheme.brandOf(context),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          h.fundName ?? h.name,
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textPrimaryOf(context)),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      if (h.code.isNotEmpty)
+                        _chip(h.code, AppTheme.brandOf(context))
+                      else
+                        _chip('未匹配', AppTheme.statusWarning),
+                    ],
                   ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                h.name.isNotEmpty
-                                    ? h.name
-                                    : (h.fundName ?? '未知基金'),
-                                style: const TextStyle(
-                                    fontSize: 14, fontWeight: FontWeight.w500),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (h.code.isNotEmpty)
-                              Container(
-                                margin: const EdgeInsets.only(left: 8),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color:
-                                      AppTheme.primary.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(h.code,
-                                    style: const TextStyle(
-                                        fontSize: 11, color: AppTheme.primary)),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        // 昨日收益/持有收益/持有收益率
-                        if (h.yesterdayProfit != null ||
-                            h.holdingProfit != null) ...[
-                          Text(
-                            [
-                              if (h.yesterdayProfit != null)
-                                '昨日 ${h.yesterdayProfit! > 0 ? "+" : ""}${h.yesterdayProfit!.toStringAsFixed(2)}',
-                              if (h.holdingProfit != null)
-                                '持有 ${h.holdingProfit! > 0 ? "+" : ""}${h.holdingProfit!.toStringAsFixed(2)}',
-                              if (h.holdingProfitRate != null)
-                                '${h.holdingProfitRate! > 0 ? "+" : ""}${h.holdingProfitRate!.toStringAsFixed(2)}%',
-                            ].join(' | '),
-                            style: TextStyle(
-                                fontSize: 11, color: AppTheme.textMutedOf(context)),
-                          ),
-                          const SizedBox(height: 4),
-                        ],
-                        Row(
-                          children: [
-                            _buildConfidenceBadge(h.confidence),
-                            if (h.needsCodeMatch && h.code.isEmpty) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Colors.orange.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: const Text('需匹配',
-                                    style: TextStyle(
-                                        fontSize: 11, color: Colors.orange)),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
+                  if (showOcrName)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 36, top: 1),
+                      child: Text('识别原文 ${h.ocrName}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.textMutedOf(context))),
                     ),
-                  ),
-                  SizedBox(
-                    width: 100,
+                  if (_showStrips && h.strip != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(36, 5, 0, 2),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                        child: Image.memory(
+                          h.strip!,
+                          height: 32,
+                          width: double.infinity,
+                          fit: BoxFit.fitWidth,
+                          alignment: Alignment.centerLeft,
+                          gaplessPlayback: true,
+                        ),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 36, top: 4),
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
                       children: [
+                        _confidenceDot(h.confidence),
+                        if (h.inferredShare) ...[
+                          const SizedBox(width: 6),
+                          Text('推断C类,点击核对',
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.statusWarning)),
+                        ],
+                        const Spacer(),
                         SizedBox(
-                          width: 70,
+                          width: 84,
                           child: TextField(
                             controller: h.amountController,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                                    decimal: true),
                             textAlign: TextAlign.right,
-                            style: const TextStyle(fontSize: 14),
+                            style: TextStyle(
+                                fontSize: 13,
+                                color: AppTheme.textPrimaryOf(context),
+                                fontFeatures: AppTheme.tabularFigures),
                             decoration: InputDecoration(
                               isDense: true,
                               contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 8),
+                                  horizontal: 8, vertical: 7),
                               border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(6),
+                                borderRadius:
+                                    BorderRadius.circular(AppTheme.radiusMd),
                                 borderSide: BorderSide(
                                     color: AppTheme.borderOf(context)),
                               ),
@@ -935,7 +636,8 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
                         const SizedBox(width: 4),
                         Text('元',
                             style: TextStyle(
-                                fontSize: 12, color: AppTheme.textMutedOf(context))),
+                                fontSize: 12,
+                                color: AppTheme.textMutedOf(context))),
                       ],
                     ),
                   ),
@@ -943,78 +645,267 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
               ),
             ),
           ),
-          // 操作类型选择
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(42, 2, 12, 10),
             child: Column(
               children: [
-                Row(
-                  children: [
-                    const SizedBox(width: 40),
-                    Expanded(
-                      child: SegmentedButton<ImportOperationType>(
-                        segments: const [
-                          ButtonSegment(
-                              value: ImportOperationType.sync,
-                              label:
-                                  Text('同步', style: TextStyle(fontSize: 11))),
-                          ButtonSegment(
-                              value: ImportOperationType.add,
-                              label:
-                                  Text('加仓', style: TextStyle(fontSize: 11))),
-                          ButtonSegment(
-                              value: ImportOperationType.reduce,
-                              label:
-                                  Text('减仓', style: TextStyle(fontSize: 11))),
-                          ButtonSegment(
-                              value: ImportOperationType.convert,
-                              label:
-                                  Text('转换', style: TextStyle(fontSize: 11))),
-                        ],
-                        selected: {h.operationType},
-                        onSelectionChanged: (v) =>
-                            setState(() => h.operationType = v.first),
-                        style: const ButtonStyle(
-                          visualDensity: VisualDensity.compact,
-                          textStyle:
-                              WidgetStatePropertyAll(TextStyle(fontSize: 11)),
-                        ),
-                      ),
-                    ),
-                  ],
+                NeutralSegmented(
+                  compact: true,
+                  labels: const ['同步', '加仓', '减仓', '转换'],
+                  selectedIndex: h.operationType.index,
+                  onChanged: (i) => setState(
+                      () => h.operationType = ImportOperationType.values[i]),
                 ),
-                // 转换时显示目标基金输入
                 if (isConvert) _buildConvertTarget(h),
               ],
             ),
           ),
-          // 搜索面板
-          if (h.showSearch) _buildSearchPanel(h),
         ],
       ),
     );
   }
 
+  Widget _chip(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+      ),
+      child: Text(text,
+          style: TextStyle(
+              fontSize: 11,
+              color: color,
+              fontFeatures: AppTheme.tabularFigures)),
+    );
+  }
+
+  Widget _confidenceDot(double confidence) {
+    final Color color;
+    if (confidence >= 0.8) {
+      color = AppTheme.statusSuccess;
+    } else if (confidence >= 0.5) {
+      color = AppTheme.statusWarning;
+    } else {
+      color = AppTheme.statusError;
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Text('${(confidence * 100).toStringAsFixed(0)}%',
+            style: TextStyle(
+                fontSize: 11,
+                color: AppTheme.textMutedOf(context),
+                fontFeatures: AppTheme.tabularFigures)),
+      ],
+    );
+  }
+
+  // ── 候选面板:一键改判 + 手动搜索兜底 ─────────────────────
+  void _openCandidateSheet(_EnhancedHoldingItem h) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetCtx) {
+        var searching = false;
+        var searchResults = <FundInfo>[];
+        final searchCtrl = TextEditingController();
+        return StatefulBuilder(builder: (ctx, setSheet) {
+          Future<void> doSearch(String q) async {
+            if (q.trim().length < 2) return;
+            setSheet(() => searching = true);
+            try {
+              final results =
+                  await getIt<FundRepository>().searchFund(q.trim());
+              setSheet(() {
+                searchResults = results
+                    .where((r) => RegExp(r'^\d{6}$').hasMatch(r.code))
+                    .toList();
+                searching = false;
+              });
+            } catch (_) {
+              setSheet(() => searching = false);
+            }
+          }
+
+          void apply(String code, String name) {
+            setState(() {
+              h.code = code;
+              h.fundCode = code;
+              h.fundName = name;
+              h.name = name;
+              h.needsCodeMatch = false;
+              h.inferredShare = false;
+              h.confidence = 0.95;
+              if (h.amount > 0) h.selected = true;
+            });
+            Navigator.of(sheetCtx).pop();
+          }
+
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.only(
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.72),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                      child: Text('核对基金',
+                          style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textPrimaryOf(ctx))),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                      child: Text('识别原文 ${h.ocrName}',
+                          style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondaryOf(ctx))),
+                    ),
+                    if (h.strip != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: ClipRRect(
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusSm),
+                          child: Image.memory(h.strip!,
+                              height: 44,
+                              width: double.infinity,
+                              fit: BoxFit.fitWidth,
+                              alignment: Alignment.centerLeft),
+                        ),
+                      ),
+                    Flexible(
+                      child: ListView(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        children: [
+                          for (final c in h.candidates)
+                            ListTile(
+                              dense: true,
+                              visualDensity: VisualDensity.compact,
+                              title: Text(c.name,
+                                  style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: c.code == h.code
+                                          ? FontWeight.w700
+                                          : FontWeight.w400,
+                                      color: AppTheme.textPrimaryOf(ctx))),
+                              subtitle: Text(
+                                  '${c.code} · ${c.type.isEmpty ? '基金' : c.type} · 相似 ${(c.score * 100).toStringAsFixed(0)}%',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppTheme.textMutedOf(ctx),
+                                      fontFeatures: AppTheme.tabularFigures)),
+                              trailing: c.code == h.code
+                                  ? Icon(Icons.check_circle,
+                                      size: 18,
+                                      color: AppTheme.brandOf(ctx))
+                                  : null,
+                              onTap: () => apply(c.code, c.name),
+                            ),
+                          if (h.candidates.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text('本地目录无候选,试试手动搜索',
+                                  style: TextStyle(
+                                      fontSize: 13,
+                                      color: AppTheme.textMutedOf(ctx))),
+                            ),
+                          const Divider(height: 16),
+                          Padding(
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 8),
+                            child: TextField(
+                              controller: searchCtrl,
+                              decoration: InputDecoration(
+                                hintText: '手动搜索名称或代码',
+                                isDense: true,
+                                prefixIcon:
+                                    const Icon(Icons.search, size: 18),
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(
+                                      AppTheme.radiusMd),
+                                ),
+                                suffixIcon: searching
+                                    ? const Padding(
+                                        padding: EdgeInsets.all(10),
+                                        child: SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 2)),
+                                      )
+                                    : null,
+                              ),
+                              onSubmitted: doSearch,
+                              onChanged: (v) {
+                                if (v.trim().length >= 3) doSearch(v);
+                              },
+                            ),
+                          ),
+                          for (final r in searchResults)
+                            ListTile(
+                              dense: true,
+                              visualDensity: VisualDensity.compact,
+                              title: Text(r.name,
+                                  style: TextStyle(
+                                      fontSize: 13.5,
+                                      color: AppTheme.textPrimaryOf(ctx))),
+                              subtitle: Text(r.code,
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppTheme.textMutedOf(ctx))),
+                              onTap: () => apply(r.code, r.name),
+                            ),
+                          const SizedBox(height: 8),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        });
+      },
+    );
+  }
+
   /// 转换目标基金输入
   Widget _buildConvertTarget(_EnhancedHoldingItem h) {
+    const warn = AppTheme.statusWarning;
     return Container(
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: Colors.orange.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.orange.withValues(alpha: 0.3)),
+        color: warn.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+        border: Border.all(color: warn.withValues(alpha: 0.3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          const Row(
             children: [
-              const Icon(Icons.swap_horiz, size: 16, color: Colors.orange),
-              const SizedBox(width: 4),
+              Icon(Icons.swap_horiz, size: 16, color: warn),
+              SizedBox(width: 4),
               Text('转换至目标基金',
-                  style:
-                      TextStyle(fontSize: 12, color: Colors.orange.shade700)),
+                  style: TextStyle(fontSize: 12, color: warn)),
             ],
           ),
           const SizedBox(height: 8),
@@ -1026,7 +917,7 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppTheme.radiusMd),
               ),
               suffixIcon: h.targetSearching
                   ? const SizedBox(
@@ -1039,7 +930,7 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
                     )
                   : (h.targetCode.isNotEmpty
                       ? const Icon(Icons.check_circle,
-                          color: AppTheme.downColor, size: 20)
+                          color: AppTheme.statusSuccess, size: 20)
                       : const SizedBox.shrink()),
             ),
             onChanged: (v) => _searchTargetFund(h, v),
@@ -1049,8 +940,8 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
               margin: const EdgeInsets.only(top: 6),
               constraints: const BoxConstraints(maxHeight: 120),
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
+                color: AppTheme.surfaceCard(context),
+                borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                 border: Border.all(color: AppTheme.borderOf(context)),
               ),
               child: ListView.builder(
@@ -1058,14 +949,12 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
                 itemCount: h.targetSearchResults.length,
                 itemBuilder: (_, i) {
                   final r = h.targetSearchResults[i];
-                  // 排除源基金
                   if (r.code == h.code) return const SizedBox.shrink();
                   return ListTile(
                     dense: true,
                     title: Text(r.name, style: const TextStyle(fontSize: 13)),
                     subtitle:
                         Text(r.code, style: const TextStyle(fontSize: 11)),
-                    trailing: const Icon(Icons.chevron_right, size: 16),
                     onTap: () {
                       setState(() {
                         h.targetCode = r.code;
@@ -1079,111 +968,14 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
               ),
             ),
           if (h.targetCode.isNotEmpty && h.targetCode == h.code)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text('⚠️ 目标基金不能与源基金相同',
-                  style:
-                      TextStyle(fontSize: 11, color: Colors.orange.shade700)),
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text('目标基金不能与源基金相同',
+                  style: TextStyle(fontSize: 11, color: warn)),
             ),
         ],
       ),
     );
-  }
-
-  Widget _buildConfidenceBadge(double confidence) {
-    Color color;
-    if (confidence >= 0.8) {
-      color = AppTheme.downColor;
-    } else if (confidence >= 0.5) {
-      color = Colors.orange;
-    } else {
-      color = AppTheme.upColor;
-    }
-    return Text(
-      '置信度 ${(confidence * 100).toStringAsFixed(0)}%',
-      style: TextStyle(fontSize: 11, color: color),
-    );
-  }
-
-  Widget _buildSearchPanel(_EnhancedHoldingItem h) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppTheme.surfacePage(context),
-        border: Border(top: BorderSide(color: AppTheme.borderOf(context))),
-      ),
-      child: Column(
-        children: [
-          TextField(
-            controller: h.searchController,
-            decoration: InputDecoration(
-              hintText: '输入基金名称或代码搜索',
-              isDense: true,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              suffixIcon: h.searching
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: Padding(
-                        padding: EdgeInsets.all(2),
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  : null,
-            ),
-            onChanged: (v) => _searchFund(h, v),
-          ),
-          if (h.searchResults.isNotEmpty)
-            Container(
-              margin: const EdgeInsets.only(top: 8),
-              constraints: const BoxConstraints(maxHeight: 150),
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: h.searchResults.length,
-                itemBuilder: (_, i) {
-                  final r = h.searchResults[i];
-                  return ListTile(
-                    dense: true,
-                    title: Text(r.name, style: const TextStyle(fontSize: 13)),
-                    subtitle:
-                        Text(r.code, style: const TextStyle(fontSize: 11)),
-                    onTap: () => _selectSearchResult(h, r),
-                  );
-                },
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _searchFund(_EnhancedHoldingItem h, String query) async {
-    if (query.trim().isEmpty) return;
-    setState(() => h.searching = true);
-    try {
-      final repo = getIt<FundRepository>();
-      final results = await repo.searchFund(query);
-      setState(() {
-        h.searchResults = results;
-        h.searching = false;
-      });
-    } catch (e) {
-      debugPrint('[_searchFund] 搜索 "$query" 失败: $e');
-      setState(() => h.searching = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('搜索失败，请检查网络后重试'),
-            behavior: SnackBarBehavior.floating,
-            duration: Duration(seconds: 2),
-          ),
-        );
-      }
-    }
   }
 
   Future<void> _searchTargetFund(_EnhancedHoldingItem h, String query) async {
@@ -1206,7 +998,7 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('搜索失败，请检查网络后重试'),
+            content: Text('搜索失败,请检查网络后重试'),
             behavior: SnackBarBehavior.floating,
             duration: Duration(seconds: 2),
           ),
@@ -1215,20 +1007,44 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
     }
   }
 
-  void _selectSearchResult(_EnhancedHoldingItem h, FundInfo result) {
-    setState(() {
-      h.code = result.code;
-      h.fundCode = result.code;
-      h.fundName = result.name;
-      if (h.name.isEmpty) h.name = result.name;
-      h.needsCodeMatch = false;
-      h.selected = true;
-      h.showSearch = false;
-      h.searchResults = [];
-    });
+  void _showRawTextSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Container(
+          constraints:
+              BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.6),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('OCR 原文',
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimaryOf(ctx))),
+              const SizedBox(height: 8),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    _rawOcrText.isEmpty ? '(空)' : _rawOcrText,
+                    style: TextStyle(
+                        fontSize: 11,
+                        height: 1.5,
+                        color: AppTheme.textSecondaryOf(ctx),
+                        fontFamily: 'monospace'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
-  // ── 步骤4：导入中 ──────────────────────────────────────────
+  // ── 步骤4:导入中 ──────────────────────────────────────────
   Widget _buildImportingStep() {
     return const Center(
       child: Column(
@@ -1243,7 +1059,6 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
   }
 
   Future<void> _confirmImport() async {
-    // 验证转换项的目标基金
     for (final h in _holdings.where(
         (h) => h.selected && h.operationType == ImportOperationType.convert)) {
       if (h.targetCode.isEmpty) {
@@ -1256,16 +1071,14 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
       }
     }
 
-    // 验证必须有代码（支付宝截图没有代码，提示用户先搜索匹配）
     final noCode = _holdings
         .where((h) => h.selected && h.amount > 0 && h.code.isEmpty)
         .toList();
     if (noCode.isNotEmpty) {
-      _showError('${noCode.length} 条记录缺少基金代码，请点击展开搜索匹配');
+      _showError('${noCode.length} 条记录未匹配基金代码,请点击卡片核对');
       return;
     }
 
-    // 验证名称完整性（名称太短说明OCR截断，数据不可靠）
     final shortName = _holdings
         .where((h) =>
             h.selected &&
@@ -1275,7 +1088,7 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
         .toList();
     if (shortName.isNotEmpty) {
       final names = shortName.map((h) => '"${h.fundName ?? h.name}"').join('、');
-      _showError('以下记录名称过短，请手动搜索匹配：$names');
+      _showError('以下记录名称过短,请点击卡片核对:$names');
       return;
     }
 
@@ -1441,7 +1254,7 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
       }
     }
 
-    // 2. 目标基金加仓（用同一净值估算）
+    // 2. 目标基金加仓(用同一净值估算)
     final targetExisting = existingMap[h.targetCode];
     if (targetExisting != null) {
       final newAmount = targetExisting.amount + h.amount;
@@ -1459,7 +1272,6 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
         createdAt: targetExisting.createdAt,
       )));
     } else {
-      // 目标基金不存在，新增
       bloc.add(HoldingsAdd(HoldingRecord(
         code: h.targetCode,
         name: h.targetName,
@@ -1474,27 +1286,20 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
     }
   }
 
-  /// 检测份额类别：从基金名尾部或代码最后一个字符识别
+  /// 检测份额类别:从基金名尾部或代码最后一个字符识别
   static const _shareClasses = {
-    'A',
-    'B',
-    'C',
-    'D',
-    'E',
-    'F',
-    'H',
-    'I',
-    'R',
-    'Y'
+    'A', 'B', 'C', 'D', 'E', 'F', 'H', 'I', 'R', 'Y',
   };
   String _detectShareClass(String code, String name) {
-    // 先从基金名尾部识别
-    final nameLast = name[name.length - 1].toUpperCase();
-    if (_shareClasses.contains(nameLast)) return nameLast;
-    // 再从代码尾部识别
-    final codeLast = code[code.length - 1].toUpperCase();
-    if (_shareClasses.contains(codeLast)) return codeLast;
-    return 'A'; // 默认 A 类
+    if (name.isNotEmpty) {
+      final nameLast = name[name.length - 1].toUpperCase();
+      if (_shareClasses.contains(nameLast)) return nameLast;
+    }
+    if (code.isNotEmpty) {
+      final codeLast = code[code.length - 1].toUpperCase();
+      if (_shareClasses.contains(codeLast)) return codeLast;
+    }
+    return 'A';
   }
 
   void _showError(String msg) {
@@ -1503,7 +1308,7 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
       SnackBar(
           content: Text(msg),
           behavior: SnackBarBehavior.floating,
-          backgroundColor: AppTheme.upColor),
+          backgroundColor: AppTheme.statusError),
     );
   }
 }
@@ -1511,39 +1316,39 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
 // ── 内部类 ──────────────────────────────────────────────────
 enum _ImportStep { upload, recognizing, preview, importing }
 
-/// 增强的持仓项（用于UI）
+/// 增强的持仓项(用于UI)
 class _EnhancedHoldingItem {
   String code;
   String name;
+  final String ocrName; // OCR 识别原文(匹配改名后仍保留展示)
   double amount;
   double confidence;
   bool needsCodeMatch;
   bool selected;
+  bool inferredShare = false;
   ImportOperationType operationType;
   String? fundCode;
   String? fundName;
   double? netValue;
-  // OCR识别的收益字段
   double? yesterdayProfit;
   double? holdingProfit;
   double? holdingProfitRate;
-  bool showSearch = false;
-  bool searching = false;
-  List<FundInfo> searchResults = [];
+  List<FundCandidate> candidates = [];
+  final Uint8List? strip;
 
   // 转换专用
-  String targetCode = ''; // 目标基金代码
-  String targetName = ''; // 目标基金名称
+  String targetCode = '';
+  String targetName = '';
   bool targetSearching = false;
   List<FundInfo> targetSearchResults = [];
 
   final amountController = TextEditingController();
-  final searchController = TextEditingController();
   final targetController = TextEditingController();
 
   _EnhancedHoldingItem({
     required this.code,
     required this.name,
+    required this.ocrName,
     required this.amount,
     this.confidence = 0.5,
     this.needsCodeMatch = false,
@@ -1552,39 +1357,64 @@ class _EnhancedHoldingItem {
     this.yesterdayProfit,
     this.holdingProfit,
     this.holdingProfitRate,
+    this.strip,
   }) {
     amountController.text = amount > 0 ? amount.toStringAsFixed(2) : '';
+  }
+
+  void disposeControllers() {
+    amountController.dispose();
+    targetController.dispose();
   }
 }
 
 class _UploadButton extends StatelessWidget {
   final IconData icon;
   final String label;
+  final bool primary;
   final VoidCallback onTap;
 
   const _UploadButton({
     required this.icon,
     required this.label,
+    required this.primary,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 24),
-        decoration: BoxDecoration(
-          border: Border.all(color: AppTheme.borderOf(context)),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, size: 32, color: AppTheme.primary),
-            const SizedBox(height: 8),
-            Text(label, style: const TextStyle(fontSize: 14)),
-          ],
+    final brand = AppTheme.brandOf(context);
+    return Material(
+      color: primary ? brand : AppTheme.surfaceCard(context),
+      borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            border: primary
+                ? null
+                : Border.all(color: AppTheme.borderOf(context)),
+            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon,
+                  size: 20,
+                  color: primary ? AppTheme.textInverse : brand),
+              const SizedBox(width: 8),
+              Text(label,
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: primary
+                          ? AppTheme.textInverse
+                          : AppTheme.textPrimaryOf(context))),
+            ],
+          ),
         ),
       ),
     );

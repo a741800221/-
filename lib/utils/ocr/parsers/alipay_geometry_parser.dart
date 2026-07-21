@@ -134,6 +134,14 @@ class AlipayGeometryParser {
         continue;
       }
 
+      // 行垂直区间：名字块与金额锚的并集,外扩半行高——供 UI 裁原图对照条。
+      var top = anchor.top, bottom = anchor.bottom;
+      for (final p in parts) {
+        if (p.top < top) top = p.top;
+        if (p.bottom > bottom) bottom = p.bottom;
+      }
+      final pad = rowH * 0.5;
+
       holdings.add(RecognizedHolding(
         code: '',
         name: name,
@@ -141,6 +149,8 @@ class AlipayGeometryParser {
         holdingProfitRate: rate,
         confidence: 0.7,
         needsCodeMatch: true,
+        sourceTop: top - pad,
+        sourceBottom: bottom + pad,
       ));
     }
 

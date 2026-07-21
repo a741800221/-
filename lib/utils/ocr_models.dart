@@ -15,6 +15,10 @@ class RecognizedHolding {
   final double confidence;
   final bool needsCodeMatch;
 
+  /// 该持仓在原始截图里的行垂直区间(px),用于裁「原图对照条」。
+  final double? sourceTop;
+  final double? sourceBottom;
+
   RecognizedHolding({
     required this.code,
     required this.name,
@@ -25,6 +29,8 @@ class RecognizedHolding {
     this.holdingProfitRate,
     this.confidence = 0.5,
     this.needsCodeMatch = false,
+    this.sourceTop,
+    this.sourceBottom,
   });
 
   RecognizedHolding copyWith({
@@ -37,6 +43,8 @@ class RecognizedHolding {
     double? holdingProfitRate,
     double? confidence,
     bool? needsCodeMatch,
+    double? sourceTop,
+    double? sourceBottom,
   }) {
     return RecognizedHolding(
       code: code ?? this.code,
@@ -48,6 +56,8 @@ class RecognizedHolding {
       holdingProfitRate: holdingProfitRate ?? this.holdingProfitRate,
       confidence: confidence ?? this.confidence,
       needsCodeMatch: needsCodeMatch ?? this.needsCodeMatch,
+      sourceTop: sourceTop ?? this.sourceTop,
+      sourceBottom: sourceBottom ?? this.sourceBottom,
     );
   }
 }

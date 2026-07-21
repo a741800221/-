@@ -224,3 +224,101 @@ class ChangePill extends StatelessWidget {
     );
   }
 }
+
+/// 中性分段选择器：涨跌红绿只留给数据，控件本身用中性底。
+/// 选中项 = 卡片底 + 主文字加粗；未选中 = 透明底次级文字。
+/// 用于行情页涨幅/跌幅榜切换、导入页操作类型等。
+class NeutralSegmented extends StatelessWidget {
+  const NeutralSegmented({
+    super.key,
+    required this.labels,
+    required this.selectedIndex,
+    required this.onChanged,
+    this.compact = false,
+  });
+
+  final List<String> labels;
+  final int selectedIndex;
+  final ValueChanged<int> onChanged;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = AppTheme.isDark(context)
+        ? AppTheme.darkTableHeader
+        : AppTheme.bgPrimary;
+    final thumb = AppTheme.surfaceCard(context);
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: track,
+        borderRadius: BorderRadius.circular(AppTheme.radiusMd + 3),
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < labels.length; i++)
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onChanged(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding:
+                      EdgeInsets.symmetric(vertical: compact ? 5 : 7),
+                  decoration: BoxDecoration(
+                    color: i == selectedIndex ? thumb : Colors.transparent,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                    boxShadow: i == selectedIndex
+                        ? AppTheme.cardShadow(Theme.of(context).brightness)
+                        : null,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    labels[i],
+                    style: TextStyle(
+                      fontSize: compact ? 12 : 13,
+                      fontWeight: i == selectedIndex
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                      color: i == selectedIndex
+                          ? AppTheme.textPrimaryOf(context)
+                          : AppTheme.textSecondaryOf(context),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 左对齐小节标题（页内分区），可带尾部动作。
+class SectionHeader extends StatelessWidget {
+  const SectionHeader({super.key, required this.title, this.trailing});
+
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      child: Row(
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.textPrimaryOf(context),
+            ),
+          ),
+          const Spacer(),
+          if (trailing != null) trailing!,
+        ],
+      ),
+    );
+  }
+}
