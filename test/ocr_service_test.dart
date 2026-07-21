@@ -8,12 +8,30 @@ import 'package:fund_app/utils/ocr_service.dart';
 /// 端到端解析行为已由 `geometry_parser_test.dart` 用 5 张真机 block fixture 覆盖。
 /// 这里只测与解析器无关的纯函数。
 void main() {
-  group('ML Kit 文本行合并', () {
+  group('OCR 文本行合并', () {
     test('同一行按 X 排序合并，不同行按 Y 分组', () {
-      final text = OcrImportService.mergeMlKitBlocks([
-        {'text': '金额', 'left': 120.0, 'top': 10.0, 'right': 160.0, 'bottom': 30.0},
-        {'text': '基金名', 'left': 10.0, 'top': 12.0, 'right': 80.0, 'bottom': 32.0},
-        {'text': '下一行', 'left': 10.0, 'top': 50.0, 'right': 80.0, 'bottom': 70.0},
+      final text = OcrImportService.mergeOcrBlocks([
+        {
+          'text': '金额',
+          'left': 120.0,
+          'top': 10.0,
+          'right': 160.0,
+          'bottom': 30.0
+        },
+        {
+          'text': '基金名',
+          'left': 10.0,
+          'top': 12.0,
+          'right': 80.0,
+          'bottom': 32.0
+        },
+        {
+          'text': '下一行',
+          'left': 10.0,
+          'top': 50.0,
+          'right': 80.0,
+          'bottom': 70.0
+        },
       ]);
       expect(text, '基金名 金额\n下一行');
     });
@@ -50,9 +68,19 @@ void main() {
       expect(FundNameNormalizer.applyOcrCorrections('富国全球科技互联网设票(QDII)C'),
           '富国全球科技互联网股票(QDII)C');
       expect(FundNameNormalizer.applyOcrCorrections('财通科技创新温合'), '财通科技创新混合');
-      expect(FundNameNormalizer.applyOcrCorrections('平安中证卫星产业指數C'),
-          '平安中证卫星产业指数C');
+      expect(
+          FundNameNormalizer.applyOcrCorrections('平安中证卫星产业指數C'), '平安中证卫星产业指数C');
       expect(FundNameNormalizer.applyOcrCorrections('宏利高端装装备股票'), '宏利高端装备股票');
+      expect(FundNameNormalizer.applyOcrCorrections('名称博道上证科创板综合指数增强C'),
+          '博道上证科创板综合指数增强C');
+      expect(FundNameNormalizer.applyOcrCorrections('广发中证500ETF联接(LOF)C金选'),
+          '广发中证500ETF联接(LOF)C');
+      expect(FundNameNormalizer.applyOcrCorrections('银华海外数字经济量化选股混合...'),
+          '银华海外数字经济量化选股混合');
+      expect(FundNameNormalizer.applyOcrCorrections('广发全球精选股票产品提醒7月2日起'),
+          '广发全球精选股票');
+      expect(FundNameNormalizer.applyOcrCorrections('富国全球科技互联网股票（QDII）C'),
+          '富国全球科技互联网股票(QDII)C');
     });
 
     test('修正 QDII/LOF 括号后缀的 OCR 变形', () {

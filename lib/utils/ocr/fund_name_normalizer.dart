@@ -106,6 +106,18 @@ class FundNameNormalizer {
 
   /// V9 名提取后的最后一道 OCR 字形纠错。
   static String applyOcrCorrections(String name) {
+    var normalized = cleanFundName(name);
+    normalized = normalized.replaceFirst(RegExp(r'^名称'), '');
+    normalized = normalized.replaceAll('（', '(').replaceAll('）', ')');
+    // 末尾省略号是截图截断标记，不属于基金名称。
+    normalized = normalized.replaceFirst(RegExp(r'(?:[.．…]{2,})$'), '');
+    // 支付宝列表标签/提示文字不属于基金正式名称。
+    normalized = normalized.replaceFirst(RegExp(r'金选$'), '');
+    normalized = normalized.replaceFirstMapped(
+      RegExp(r'(股票|混合|指数|联接|LOF|QDII|增强|C|A|B)产品提醒.*$'),
+      (match) => match.group(1)!,
+    );
+    name = normalized;
     const corrections = {
       '永嘉': '永赢',
       '生夏': '华夏',

@@ -53,9 +53,11 @@ void main() {
       test('$fixture: 解析出合理数量的持仓且无空名', () {
         final holdings = AlipayGeometryParser.parse(loadBlocks(fixture),
             imageWidth: imageWidthOf(fixture));
-        // 每张图都是 18~22 只基金，几何法应至少捞到 15 只。
-        expect(holdings.length, greaterThanOrEqualTo(15),
-            reason: '$fixture 识别条数过少: ${holdings.length}');
+        // 每张图都是 18~22 只基金。金额锚法（2026-07-14）修掉了收益率锚缺失
+        // 导致的相邻基金合并丢失，实测各图捞到 21~24 只；下限设 20 作护栏，
+        // 若退回收益率锚的合并 bug（会掉到 ~17）即报警。
+        expect(holdings.length, greaterThanOrEqualTo(20),
+            reason: '$fixture 识别条数过少（疑似相邻基金合并丢失）: ${holdings.length}');
         for (final h in holdings) {
           expect(h.name.trim(), isNotEmpty);
           expect(h.name.contains('%'), isFalse, reason: '名字不应含%: ${h.name}');
