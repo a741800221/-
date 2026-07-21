@@ -80,4 +80,15 @@ void main() {
       expect(AppTheme.dark.brightness, Brightness.dark);
     });
   });
+
+  group('AppTheme 金额/反色 token', () {
+    test('formatSignedMoney 正负与 null', () {
+      expect(AppTheme.formatSignedMoney(12.3), '+12.30');
+      expect(AppTheme.formatSignedMoney(-1.2), '-1.20');
+      expect(AppTheme.formatSignedMoney(null), '--');
+    });
+    test('textInverse 为白字', () {
+      expect(AppTheme.textInverse, const Color(0xFFFFFFFF));
+    });
+  });
 }

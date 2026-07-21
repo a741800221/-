@@ -7,11 +7,7 @@ import '../../presentation/pages/market/market_page.dart';
 import '../../presentation/pages/holdings/holdings_page.dart';
 import '../../presentation/pages/fund_detail/fund_detail_page.dart';
 import '../../presentation/pages/analysis/analysis_page.dart';
-import '../../presentation/pages/backtest/backtest_page.dart';
-import '../../presentation/pages/compare/compare_page.dart';
-import '../../presentation/pages/filter/filter_page.dart';
 import '../../presentation/pages/news/news_page.dart';
-import '../../presentation/pages/reminder/reminder_page.dart';
 import '../../presentation/pages/watchlist/watchlist_page.dart';
 import '../../presentation/pages/settings/settings_page.dart';
 import '../../presentation/pages/trade/trade_page.dart';
@@ -49,31 +45,45 @@ Page<dynamic> _buildPage(Widget child, {bool opaque = true}) {
   );
 }
 
+/// 空壳功能：路由保留防 deep-link 崩溃，UI 统一「即将推出」
+Page<dynamic> _comingSoonPage(String title) {
+  return _buildPage(_ComingSoonScaffold(title: title));
+}
+
 final appRouter = GoRouter(
   navigatorKey: _rootNavigatorKey,
   initialLocation: '/holdings',
   routes: [
-    // Shell 路由：底部导航 + 4个标签页
+    // 兼容旧 path：`/` 曾指向自选
+    GoRoute(
+      path: '/',
+      redirect: (context, state) => '/holdings',
+    ),
+    // Shell 路由：底部导航 + 4 个标签页
     ShellRoute(
       navigatorKey: _shellNavigatorKey,
       builder: (context, state, child) => MainPage(child: child),
       routes: [
         GoRoute(
-            path: '/holdings',
-            name: 'holdings',
-            builder: (context, state) => const HoldingsPage()),
+          path: '/holdings',
+          name: 'holdings',
+          builder: (context, state) => const HoldingsPage(),
+        ),
         GoRoute(
-            path: '/',
-            name: 'home',
-            builder: (context, state) => const WatchlistPage()),
+          path: '/watchlist',
+          name: 'watchlist',
+          builder: (context, state) => const WatchlistPage(),
+        ),
         GoRoute(
-            path: '/market',
-            name: 'market',
-            builder: (context, state) => const MarketPage()),
+          path: '/market',
+          name: 'market',
+          builder: (context, state) => const MarketPage(),
+        ),
         GoRoute(
-            path: '/news',
-            name: 'news',
-            builder: (context, state) => const NewsPage()),
+          path: '/news',
+          name: 'news',
+          builder: (context, state) => const NewsPage(),
+        ),
       ],
     ),
     // 全屏路由（带过渡动画）
@@ -113,29 +123,30 @@ final appRouter = GoRouter(
         ),
       ),
     ),
+    // 空壳：无正式入口；直达仅展示即将推出
     GoRoute(
       path: '/compare',
       name: 'compare',
       parentNavigatorKey: _rootNavigatorKey,
-      pageBuilder: (context, state) => _buildPage(const ComparePage()),
+      pageBuilder: (context, state) => _comingSoonPage('基金对比'),
     ),
     GoRoute(
       path: '/backtest',
       name: 'backtest',
       parentNavigatorKey: _rootNavigatorKey,
-      pageBuilder: (context, state) => _buildPage(const BacktestPage()),
+      pageBuilder: (context, state) => _comingSoonPage('回测'),
     ),
     GoRoute(
       path: '/filter',
       name: 'filter',
       parentNavigatorKey: _rootNavigatorKey,
-      pageBuilder: (context, state) => _buildPage(const FilterPage()),
+      pageBuilder: (context, state) => _comingSoonPage('高级筛选'),
     ),
     GoRoute(
       path: '/reminder',
       name: 'reminder',
       parentNavigatorKey: _rootNavigatorKey,
-      pageBuilder: (context, state) => _buildPage(const ReminderPage()),
+      pageBuilder: (context, state) => _comingSoonPage('价格提醒'),
     ),
     GoRoute(
       path: '/search',
@@ -147,7 +158,8 @@ final appRouter = GoRouter(
       path: '/import',
       name: 'import',
       parentNavigatorKey: _rootNavigatorKey,
-      pageBuilder: (context, state) => _buildPage(const ScreenshotImportPage()),
+      pageBuilder: (context, state) =>
+          _buildPage(const ScreenshotImportPage()),
     ),
     GoRoute(
       path: '/settings',
@@ -163,3 +175,35 @@ final appRouter = GoRouter(
     ),
   ],
 );
+
+/// 空壳统一页（路由层兜底，避免旧 deep-link 进空白假页）
+class _ComingSoonScaffold extends StatelessWidget {
+  final String title;
+  const _ComingSoonScaffold({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.construction_outlined,
+                size: 48, color: Theme.of(context).hintColor),
+            const SizedBox(height: 12),
+            Text(
+              '$title · 即将推出',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '该功能尚未开放，入口已从主路径隐藏',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

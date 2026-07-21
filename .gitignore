@@ -52,3 +52,9 @@ flutter_run.log
 
 # 真实持仓截图 —— 本地保留作人工参考，禁止入库
 test/fixtures/ocr/source_images/*.jpg
+
+# 本地取证截图与构建日志 —— 禁止入库
+mumu_shot/
+build_ui_out.txt
+build_ui_err.txt
+tools/__pycache__/

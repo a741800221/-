@@ -71,9 +71,9 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.bgPrimary,
+
       appBar: AppBar(
-        backgroundColor: AppTheme.bgSecondary,
+
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.close),
@@ -103,23 +103,23 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
   Widget _buildUploadStep() {
     return Column(
       children: [
-        const Expanded(
+        Expanded(
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(Icons.photo_library_outlined,
-                    size: 64, color: AppTheme.textMuted),
+                    size: 64, color: AppTheme.textMutedOf(context)),
                 SizedBox(height: 16),
                 Text('选择持仓截图',
                     style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
-                        color: AppTheme.textPrimary)),
+                        color: AppTheme.textPrimaryOf(context))),
                 SizedBox(height: 8),
                 Text('支持支付宝、天天基金等平台截图',
                     style:
-                        TextStyle(fontSize: 14, color: AppTheme.textSecondary)),
+                        TextStyle(fontSize: 14, color: AppTheme.textSecondaryOf(context))),
               ],
             ),
           ),
@@ -196,13 +196,13 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
             children: [
               LinearProgressIndicator(
                 value: _ocrProgress,
-                backgroundColor: AppTheme.borderColor,
+                backgroundColor: AppTheme.borderOf(context),
                 valueColor: const AlwaysStoppedAnimation(AppTheme.primary),
               ),
               const SizedBox(height: 12),
               Text(_ocrStatus.isEmpty ? '正在识别...' : _ocrStatus,
-                  style: const TextStyle(
-                      fontSize: 14, color: AppTheme.textSecondary)),
+                  style: TextStyle(
+                      fontSize: 14, color: AppTheme.textSecondaryOf(context))),
             ],
           ),
         ),
@@ -721,12 +721,12 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
         // ═══ 记录计数条 ═══════════════════════════════
         Container(
           padding: const EdgeInsets.all(12),
-          color: AppTheme.bgSecondary,
+          color: AppTheme.surfaceElevated(context),
           child: Row(
             children: [
               Text('识别到 ${_holdings.length} 条记录',
-                  style: const TextStyle(
-                      fontSize: 14, color: AppTheme.textSecondary)),
+                  style: TextStyle(
+                      fontSize: 14, color: AppTheme.textSecondaryOf(context))),
               const Spacer(),
               TextButton(
                   onPressed: _toggleSelectAll,
@@ -748,9 +748,9 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
             top: 12,
             bottom: 12 + MediaQuery.of(context).padding.bottom,
           ),
-          decoration: const BoxDecoration(
-            color: AppTheme.bgSecondary,
-            border: Border(top: BorderSide(color: AppTheme.borderColor)),
+          decoration: BoxDecoration(
+            color: AppTheme.surfaceElevated(context),
+            border: Border(top: BorderSide(color: AppTheme.borderOf(context))),
           ),
           child: Row(
             children: [
@@ -803,7 +803,7 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: h.selected ? AppTheme.primary : AppTheme.borderColor,
+          color: h.selected ? AppTheme.primary : AppTheme.borderOf(context),
           width: h.selected ? 1.5 : 0.5,
         ),
       ),
@@ -876,8 +876,8 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
                               if (h.holdingProfitRate != null)
                                 '${h.holdingProfitRate! > 0 ? "+" : ""}${h.holdingProfitRate!.toStringAsFixed(2)}%',
                             ].join(' | '),
-                            style: const TextStyle(
-                                fontSize: 11, color: AppTheme.textMuted),
+                            style: TextStyle(
+                                fontSize: 11, color: AppTheme.textMutedOf(context)),
                           ),
                           const SizedBox(height: 4),
                         ],
@@ -922,8 +922,8 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
                                   horizontal: 8, vertical: 8),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(6),
-                                borderSide: const BorderSide(
-                                    color: AppTheme.borderColor),
+                                borderSide: BorderSide(
+                                    color: AppTheme.borderOf(context)),
                               ),
                             ),
                             onChanged: (v) {
@@ -933,9 +933,9 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
                           ),
                         ),
                         const SizedBox(width: 4),
-                        const Text('元',
+                        Text('元',
                             style: TextStyle(
-                                fontSize: 12, color: AppTheme.textMuted)),
+                                fontSize: 12, color: AppTheme.textMutedOf(context))),
                       ],
                     ),
                   ),
@@ -1051,7 +1051,7 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppTheme.borderColor),
+                border: Border.all(color: AppTheme.borderOf(context)),
               ),
               child: ListView.builder(
                 shrinkWrap: true,
@@ -1108,9 +1108,9 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
   Widget _buildSearchPanel(_EnhancedHoldingItem h) {
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: const BoxDecoration(
-        color: AppTheme.bgPrimary,
-        border: Border(top: BorderSide(color: AppTheme.borderColor)),
+      decoration: BoxDecoration(
+        color: AppTheme.surfacePage(context),
+        border: Border(top: BorderSide(color: AppTheme.borderOf(context))),
       ),
       child: Column(
         children: [
@@ -1576,7 +1576,7 @@ class _UploadButton extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 24),
         decoration: BoxDecoration(
-          border: Border.all(color: AppTheme.borderColor),
+          border: Border.all(color: AppTheme.borderOf(context)),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(

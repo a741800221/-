@@ -22,9 +22,9 @@ class FundRankList extends StatelessWidget {
           onTap: () => onTap?.call(item.code),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: const BoxDecoration(
-              color: AppTheme.bgSecondary,
-              border: Border(bottom: BorderSide(color: AppTheme.borderLight)),
+            decoration: BoxDecoration(
+              color: AppTheme.surfaceElevated(context),
+              border: Border(bottom: BorderSide(color: AppTheme.borderLightOf(context))),
             ),
             child: Row(
               children: [
@@ -35,7 +35,7 @@ class FundRankList extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
-                      color: idx < 3 ? AppTheme.primary : AppTheme.textMuted,
+                      color: idx < 3 ? AppTheme.primary : AppTheme.textMutedOf(context),
                     ),
                   ),
                 ),
@@ -51,8 +51,8 @@ class FundRankList extends StatelessWidget {
                       ),
                       Text(
                         '${item.code} · ${item.type}',
-                        style: const TextStyle(
-                            fontSize: 11, color: AppTheme.textMuted),
+                        style: TextStyle(
+                            fontSize: 11, color: AppTheme.textMutedOf(context)),
                       ),
                     ],
                   ),

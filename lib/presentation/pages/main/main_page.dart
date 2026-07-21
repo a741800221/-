@@ -17,13 +17,12 @@ class MainPage extends StatefulWidget {
 }
 
 class _MainPageState extends State<MainPage> {
-  // BLoC 由 MainPage 统一提供，供子路由使用
   late final HomeBloc _homeBloc;
   late final HoldingsBloc _holdingsBloc;
   late final MarketBloc _marketBloc;
 
-  // 导航顺序：持仓 → 自选 → 行情 → 资讯
-  static const _routes = ['/holdings', '/', '/market', '/news'];
+  // 导航：持仓 → 自选 → 行情 → 资讯（自选正式 path=/watchlist）
+  static const _routes = ['/holdings', '/watchlist', '/market', '/news'];
 
   @override
   void initState() {
@@ -35,28 +34,20 @@ class _MainPageState extends State<MainPage> {
 
   @override
   void dispose() {
-    // BLoC 是 lazySingleton，不在这里关闭，让它们随 app 生命周期存在
-    // _homeBloc.close();
-    // _holdingsBloc.close();
-    // _marketBloc.close();
     super.dispose();
   }
 
   int _currentIndex(BuildContext context) {
     final location = GoRouterState.of(context).uri.toString();
-    // 精确匹配 /（否则 /market 会错误匹配到自选首页）
-    final idx = _routes
-        .indexWhere((r) => r == '/' ? location == '/' : location.startsWith(r));
-    return idx < 0 ? 1 : idx; // 默认选中"自选"（index=1）
+    final idx = _routes.indexWhere((r) => location.startsWith(r));
+    return idx < 0 ? 0 : idx;
   }
 
   void _onTabSelected(int idx) {
     final currentIdx = _currentIndex(context);
-    // 离开持仓 tab → 停止自动刷新
     if (currentIdx == 0 && idx != 0) {
       _holdingsBloc.stopAutoRefresh();
     }
-    // 进入持仓 tab → 启动自动刷新
     if (currentIdx != 0 && idx == 0) {
       _holdingsBloc.startAutoRefresh();
     }
@@ -65,6 +56,9 @@ class _MainPageState extends State<MainPage> {
 
   @override
   Widget build(BuildContext context) {
+    final elevated = AppTheme.surfaceElevated(context);
+    final brand = AppTheme.brandOf(context);
+
     return MultiBlocProvider(
       providers: [
         BlocProvider<HomeBloc>.value(value: _homeBloc),
@@ -76,8 +70,8 @@ class _MainPageState extends State<MainPage> {
         bottomNavigationBar: NavigationBar(
           selectedIndex: _currentIndex(context),
           onDestinationSelected: _onTabSelected,
-          backgroundColor: AppTheme.bgSecondary,
-          indicatorColor: AppTheme.primary.withValues(alpha: 0.12),
+          backgroundColor: elevated,
+          indicatorColor: brand.withValues(alpha: 0.12),
           destinations: const [
             NavigationDestination(
               icon: Icon(Icons.account_balance_wallet_outlined),
@@ -85,8 +79,8 @@ class _MainPageState extends State<MainPage> {
               label: '持仓',
             ),
             NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home),
+              icon: Icon(Icons.star_border),
+              selectedIcon: Icon(Icons.star),
               label: '自选',
             ),
             NavigationDestination(

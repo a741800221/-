@@ -16,8 +16,8 @@ class FundCardSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Shimmer.fromColors(
-      baseColor: isDark ? const Color(0xFF2A2A3E) : const Color(0xFFEDEDED),
-      highlightColor: isDark ? const Color(0xFF3A3A52) : const Color(0xFFF8F8F8),
+      baseColor: isDark ? const Color(0xFF2C2C2E) : const Color(0xFFEDEDED),
+      highlightColor: isDark ? const Color(0xFF3A3A3C) : const Color(0xFFF8F8F8),
       child: ListView.builder(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         physics: const NeverScrollableScrollPhysics(),
@@ -33,11 +33,13 @@ class _SkeletonCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final barColor = isDark ? const Color(0xFF2C2C2E) : Colors.white;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
       decoration: BoxDecoration(
-        color: AppTheme.bgCard,
+        color: AppTheme.surfaceCard(context),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
@@ -46,18 +48,18 @@ class _SkeletonCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _bar(width: 150, height: 15),
+                _bar(width: 150, height: 15, color: barColor),
                 const SizedBox(height: 9),
-                _bar(width: 90, height: 11),
+                _bar(width: 90, height: 11, color: barColor),
               ],
             ),
           ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              _bar(width: 70, height: 18),
+              _bar(width: 70, height: 18, color: barColor),
               const SizedBox(height: 8),
-              _bar(width: 48, height: 14),
+              _bar(width: 48, height: 14, color: barColor),
             ],
           ),
         ],
@@ -65,12 +67,16 @@ class _SkeletonCard extends StatelessWidget {
     );
   }
 
-  Widget _bar({required double width, required double height}) {
+  Widget _bar({
+    required double width,
+    required double height,
+    required Color color,
+  }) {
     return Container(
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: color,
         borderRadius: BorderRadius.circular(height / 2),
       ),
     );

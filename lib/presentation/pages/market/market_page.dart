@@ -7,6 +7,7 @@ import '../../../domain/entities/fund_entity.dart';
 import '../../bloc/market/market_bloc.dart';
 import '../../bloc/market/market_event.dart';
 import '../../bloc/market/market_state.dart';
+import '../../widgets/state_views.dart';
 
 class MarketPage extends StatefulWidget {
   const MarketPage({super.key});
@@ -41,21 +42,17 @@ class _MarketPageState extends State<MarketPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.bgPrimary,
+
       appBar: AppBar(
         title: const Text('行情'),
-        backgroundColor: AppTheme.bgSecondary,
+
         actions: [
           IconButton(
             icon: const Icon(Icons.search),
             tooltip: '搜索基金',
             onPressed: () => context.push('/search'),
           ),
-          IconButton(
-            icon: const Icon(Icons.filter_list),
-            tooltip: '高级筛选',
-            onPressed: () => context.push('/filter'),
-          ),
+          
         ],
       ),
       body: BlocBuilder<MarketBloc, MarketState>(
@@ -91,22 +88,9 @@ class _MarketPageState extends State<MarketPage> {
 
   // ────────────────────── 错误页 ──────────────────────
   Widget _buildError(String msg) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.cloud_off, size: 48, color: AppTheme.textMuted),
-          const SizedBox(height: 12),
-          Text(msg,
-              style:
-                  const TextStyle(color: AppTheme.textSecondary, fontSize: 14)),
-          const SizedBox(height: 16),
-          ElevatedButton(
-            onPressed: () => context.read<MarketBloc>().add(MarketLoad()),
-            child: const Text('重试'),
-          ),
-        ],
-      ),
+    return ErrorStateView(
+      message: msg,
+      onRetry: () => context.read<MarketBloc>().add(MarketLoad()),
     );
   }
 
@@ -150,7 +134,7 @@ class _MarketPageState extends State<MarketPage> {
                 itemBuilder: (context, idx) {
                   final i = indices[idx];
                   final isUp = i.change >= 0;
-                  final color = isUp ? AppTheme.upColor : AppTheme.downColor;
+                  final color = AppTheme.changeColorOf(context, i.changeRate);
                   return GestureDetector(
                     onTap: () => _openUrl(
                         'https://quote.eastmoney.com/zs${i.code.substring(2)}.html'),
@@ -159,7 +143,7 @@ class _MarketPageState extends State<MarketPage> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 10),
                       decoration: BoxDecoration(
-                        color: AppTheme.bgSecondary,
+                        color: AppTheme.surfaceElevated(context),
                         borderRadius: BorderRadius.circular(10),
                         border:
                             Border.all(color: color.withValues(alpha: 0.18)),
@@ -169,8 +153,8 @@ class _MarketPageState extends State<MarketPage> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(i.name,
-                              style: const TextStyle(
-                                  fontSize: 12, color: AppTheme.textSecondary)),
+                              style: TextStyle(
+                                  fontSize: 12, color: AppTheme.textSecondaryOf(context))),
                           FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Row(
@@ -234,14 +218,14 @@ class _MarketPageState extends State<MarketPage> {
                 itemBuilder: (context, idx) {
                   final s = sectors[idx];
                   final isUp = s.changePercent >= 0;
-                  final color = isUp ? AppTheme.upColor : AppTheme.downColor;
+                  final color = AppTheme.changeColorOf(context, s.changePercent);
                   return GestureDetector(
                     onTap: () => context.push('/sector/${s.code}', extra: s),
                     child: Container(
                       width: 110,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: AppTheme.bgSecondary,
+                        color: AppTheme.surfaceElevated(context),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Column(
@@ -257,8 +241,8 @@ class _MarketPageState extends State<MarketPage> {
                           ),
                           Text(
                             s.price.toStringAsFixed(2),
-                            style: const TextStyle(
-                                fontSize: 12, color: AppTheme.textSecondary),
+                            style: TextStyle(
+                                fontSize: 12, color: AppTheme.textSecondaryOf(context)),
                           ),
                           Row(
                             children: [
@@ -324,7 +308,7 @@ class _MarketPageState extends State<MarketPage> {
             const SizedBox(height: 10),
             Container(
               decoration: BoxDecoration(
-                color: AppTheme.bgSecondary,
+                color: AppTheme.surfaceElevated(context),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Row(
@@ -348,7 +332,7 @@ class _MarketPageState extends State<MarketPage> {
                             fontWeight: FontWeight.w600,
                             color: isGainers
                                 ? Colors.white
-                                : AppTheme.textSecondary,
+                                : AppTheme.textSecondaryOf(context),
                           ),
                         ),
                       ),
@@ -374,7 +358,7 @@ class _MarketPageState extends State<MarketPage> {
                             fontWeight: FontWeight.w600,
                             color: !isGainers
                                 ? Colors.white
-                                : AppTheme.textSecondary,
+                                : AppTheme.textSecondaryOf(context),
                           ),
                         ),
                       ),
@@ -405,14 +389,14 @@ class _MarketPageState extends State<MarketPage> {
         margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
         decoration: BoxDecoration(
-          color: AppTheme.bgSecondary,
+          color: AppTheme.surfaceElevated(context),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(left: 8, right: 4),
-              child: Icon(Icons.sort, size: 16, color: AppTheme.textMuted),
+              child: Icon(Icons.sort, size: 16, color: AppTheme.textMutedOf(context)),
             ),
             Expanded(
               child: SingleChildScrollView(
@@ -448,7 +432,7 @@ class _MarketPageState extends State<MarketPage> {
                                   : FontWeight.w400,
                               color: isSelected
                                   ? AppTheme.primary
-                                  : AppTheme.textSecondary,
+                                  : AppTheme.textSecondaryOf(context),
                             ),
                           ),
                         ),
@@ -471,17 +455,11 @@ class _MarketPageState extends State<MarketPage> {
 
     if (items.isEmpty) {
       return const SliverToBoxAdapter(
-        child: Center(
-          child: Padding(
-            padding: EdgeInsets.all(40),
-            child: Column(
-              children: [
-                Icon(Icons.inbox_outlined, size: 36, color: AppTheme.textMuted),
-                SizedBox(height: 8),
-                Text('暂无排行数据',
-                    style: TextStyle(fontSize: 13, color: AppTheme.textMuted)),
-              ],
-            ),
+        child: Padding(
+          padding: EdgeInsets.all(40),
+          child: EmptyStateView(
+            icon: Icons.inbox_outlined,
+            title: '暂无排行数据',
           ),
         ),
       );
@@ -541,13 +519,10 @@ class _RankItemTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isUp = _sortValue >= 0;
-    final color = isUp ? AppTheme.upColor : AppTheme.downColor;
-
     final rankColor = rank == 1
         ? const Color(0xFFFF6B35)
         : rank == 2
-            ? const Color(0xFF999999)
+            ? AppTheme.textMutedOf(context)
             : rank == 3
                 ? const Color(0xFFCD853F)
                 : null;
@@ -558,7 +533,7 @@ class _RankItemTile extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 6),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: AppTheme.bgSecondary,
+          color: AppTheme.surfaceElevated(context),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
@@ -586,10 +561,10 @@ class _RankItemTile extends StatelessWidget {
                   : Text(
                       '$rank',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: AppTheme.textMuted),
+                          color: AppTheme.textMutedOf(context)),
                     ),
             ),
             const SizedBox(width: 8),
@@ -607,8 +582,8 @@ class _RankItemTile extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     '${item.code} · ${item.type}',
-                    style: const TextStyle(
-                        fontSize: 11, color: AppTheme.textMuted),
+                    style: TextStyle(
+                        fontSize: 11, color: AppTheme.textMutedOf(context)),
                   ),
                 ],
               ),
@@ -623,21 +598,7 @@ class _RankItemTile extends StatelessWidget {
                       fontSize: 13, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 2),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    '${isUp ? '+' : ''}${_sortValue.toStringAsFixed(2)}%',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: color),
-                  ),
-                ),
+                ChangePill(value: _sortValue),
               ],
             ),
           ],

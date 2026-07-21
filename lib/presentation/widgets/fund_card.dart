@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
+import 'state_views.dart';
 
-/// 可复用的基金卡片（按 fintech 设计规范重做）
+/// 可复用的基金卡片（按 fintech 设计规范）
 ///
-/// 设计原则（参考金融 App UI 最佳实践）：
-/// - 数据密度优先：紧凑布局，一屏多放（金融用户为信息而来）
-/// - 色彩即信号：涨跌色只用在净值数字与涨跌 pill 上，克制使用，不做装饰性色块
+/// 设计原则：
+/// - 数据密度优先：紧凑布局，一屏多放
+/// - 色彩即信号：涨跌色只用在净值数字与涨跌 pill 上
 /// - 中性基底 + 高对比数据 + 精确强调色
-/// - 等宽数字对齐，便于纵向扫读
-///
-/// 纯展示组件，供自选/持仓/行情多页统一复用，保证全 app 视觉一致性。
+/// - 等宽数字对齐；颜色全部走 AppTheme token（含暗色）
 class FundCard extends StatelessWidget {
   const FundCard({
     super.key,
@@ -42,7 +41,7 @@ class FundCard extends StatelessWidget {
   /// 数据源标签文字（如「净值」「估值」），为空则不显示
   final String? sourceLabel;
 
-  /// 数据源是否为净值（影响 chip 配色：净值蓝 / 估值橙）
+  /// 数据源是否为净值（影响 chip 配色：净值 brand / 估值 warning）
   final bool isNavSource;
 
   final VoidCallback? onTap;
@@ -50,22 +49,18 @@ class FundCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final changeColor = AppTheme.changeColor(changePercent);
-    final changeBg = AppTheme.changeBgColor(changePercent);
-    final pctText = AppTheme.formatPercent(changePercent);
+    final changeColor = AppTheme.changeColorOf(context, changePercent);
+    final card = AppTheme.surfaceCard(context);
+    final primaryText = AppTheme.textPrimaryOf(context);
+    final muted = AppTheme.textMutedOf(context);
+    final brightness = Theme.of(context).brightness;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: AppTheme.bgCard,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: card,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        boxShadow: AppTheme.cardShadow(brightness),
       ),
       clipBehavior: Clip.antiAlias,
       child: Material(
@@ -77,7 +72,6 @@ class FundCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
             child: Row(
               children: [
-                // 左侧：名称 + 代码/时间 + 数据源 chip
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -87,17 +81,20 @@ class FundCard extends StatelessWidget {
                           Flexible(
                             child: Text(
                               name.isEmpty ? code : name,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
-                                color: AppTheme.textPrimary,
+                                color: primaryText,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           if (sourceLabel != null) ...[
                             const SizedBox(width: 8),
-                            _SourceChip(label: sourceLabel!, isNav: isNavSource),
+                            _SourceChip(
+                              label: sourceLabel!,
+                              isNav: isNavSource,
+                            ),
                           ],
                         ],
                       ),
@@ -106,18 +103,18 @@ class FundCard extends StatelessWidget {
                         children: [
                           Text(
                             code,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: AppTheme.textMuted,
+                              color: muted,
                             ),
                           ),
                           if (subtitle != null && subtitle!.isNotEmpty) ...[
                             const SizedBox(width: 8),
                             Text(
                               subtitle!,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
-                                color: AppTheme.textMuted,
+                                color: muted,
                               ),
                             ),
                           ],
@@ -127,7 +124,6 @@ class FundCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                // 右侧：净值 + 涨跌 pill（唯一使用强调色的地方）
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisSize: MainAxisSize.min,
@@ -138,27 +134,11 @@ class FundCard extends StatelessWidget {
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
                         color: changeColor,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                        fontFeatures: AppTheme.tabularFigures,
                       ),
                     ),
                     const SizedBox(height: 5),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: changeBg,
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Text(
-                        pctText,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: changeColor,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
+                    ChangePill(value: changePercent, fontSize: 12.5),
                   ],
                 ),
               ],
@@ -170,7 +150,7 @@ class FundCard extends StatelessWidget {
   }
 }
 
-/// 数据源 chip：净值（蓝）/ 估值（橙）
+/// 数据源 chip：净值（brand）/ 估值（warning）
 class _SourceChip extends StatelessWidget {
   const _SourceChip({required this.label, required this.isNav});
 
@@ -179,12 +159,13 @@ class _SourceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isNav ? AppTheme.primary : const Color(0xFFFF9500);
+    final color =
+        isNav ? AppTheme.brandOf(context) : AppTheme.statusWarning;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
       ),
       child: Text(
         label,

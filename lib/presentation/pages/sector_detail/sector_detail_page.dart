@@ -47,9 +47,9 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
     return BlocBuilder<SectorDetailBloc, SectorDetailState>(
       builder: (context, state) {
         return Scaffold(
-          backgroundColor: AppTheme.bgPrimary,
+
           appBar: AppBar(
-            backgroundColor: AppTheme.bgSecondary,
+
             title: Text(
               state.sectorName.isNotEmpty ? state.sectorName : '板块详情',
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
@@ -70,11 +70,11 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.cloud_off, size: 48, color: AppTheme.textMuted),
+            Icon(Icons.cloud_off, size: 48, color: AppTheme.textMutedOf(context)),
             const SizedBox(height: 12),
             Text(state.errorMessage ?? '加载失败',
-                style: const TextStyle(
-                    color: AppTheme.textSecondary, fontSize: 14)),
+                style: TextStyle(
+                    color: AppTheme.textSecondaryOf(context), fontSize: 14)),
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: () =>
@@ -158,8 +158,8 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                 AnimatedRotation(
                   turns: _stocksExpanded ? 0.5 : 0,
                   duration: const Duration(milliseconds: 200),
-                  child: const Icon(Icons.keyboard_arrow_down,
-                      size: 20, color: AppTheme.textMuted),
+                  child: Icon(Icons.keyboard_arrow_down,
+                      size: 20, color: AppTheme.textMutedOf(context)),
                 ),
               ],
             ),
@@ -218,7 +218,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
             const SizedBox(width: 6),
             Text(subtitle,
                 style:
-                    const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                    TextStyle(fontSize: 11, color: AppTheme.textMutedOf(context))),
           ],
           const Spacer(),
           if (sortBar != null) sortBar,
@@ -233,7 +233,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppTheme.bgSecondary,
+        color: AppTheme.surfaceElevated(context),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: color.withValues(alpha: 0.2)),
       ),
@@ -248,12 +248,12 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: AppTheme.textMuted.withValues(alpha: 0.12),
+                  color: AppTheme.textMutedOf(context).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(state.sectorCode,
-                    style: const TextStyle(
-                        fontSize: 11, color: AppTheme.textMuted)),
+                    style: TextStyle(
+                        fontSize: 11, color: AppTheme.textMutedOf(context))),
               ),
             ],
           ),
@@ -283,8 +283,8 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                     ),
                     Text(
                       '${state.sectorChange >= 0 ? '+' : ''}${state.sectorChange.toStringAsFixed(2)}',
-                      style: const TextStyle(
-                          fontSize: 12, color: AppTheme.textSecondary),
+                      style: TextStyle(
+                          fontSize: 12, color: AppTheme.textSecondaryOf(context)),
                     ),
                   ],
                 ),
@@ -302,28 +302,28 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
       margin: const EdgeInsets.symmetric(horizontal: 16),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFA),
+        color: AppTheme.surfaceTableHeader(context),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: const Row(
+      child: Row(
         children: [
           SizedBox(
               width: 28,
               child: Text('#',
-                  style: TextStyle(fontSize: 11, color: AppTheme.textMuted))),
+                  style: TextStyle(fontSize: 11, color: AppTheme.textMutedOf(context)))),
           Expanded(
               flex: 3,
               child: Text('名称/代码',
-                  style: TextStyle(fontSize: 11, color: AppTheme.textMuted))),
+                  style: TextStyle(fontSize: 11, color: AppTheme.textMutedOf(context)))),
           Expanded(
               flex: 2,
               child: Text('现价',
-                  style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                  style: TextStyle(fontSize: 11, color: AppTheme.textMutedOf(context)),
                   textAlign: TextAlign.right)),
           Expanded(
               flex: 2,
               child: Text('涨跌幅',
-                  style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                  style: TextStyle(fontSize: 11, color: AppTheme.textMutedOf(context)),
                   textAlign: TextAlign.right)),
         ],
       ),
@@ -334,11 +334,11 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
   List<Widget> _buildConstituentList(SectorDetailState state) {
     if (state.stocks.isEmpty) {
       return [
-        const Padding(
+        Padding(
           padding: EdgeInsets.all(40),
           child: Center(
             child: Text('暂无成分股数据',
-                style: TextStyle(fontSize: 13, color: AppTheme.textMuted)),
+                style: TextStyle(fontSize: 13, color: AppTheme.textMutedOf(context))),
           ),
         ),
       ];
@@ -357,7 +357,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         decoration: BoxDecoration(
-          color: AppTheme.bgSecondary,
+          color: AppTheme.surfaceElevated(context),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
@@ -369,7 +369,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: idx < 3 ? AppTheme.primary : AppTheme.textMuted,
+                    color: idx < 3 ? AppTheme.primary : AppTheme.textMutedOf(context),
                   )),
             ),
             Expanded(
@@ -384,8 +384,8 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                       overflow: TextOverflow.ellipsis),
                   const SizedBox(height: 2),
                   Text(stock.code,
-                      style: const TextStyle(
-                          fontSize: 11, color: AppTheme.textMuted)),
+                      style: TextStyle(
+                          fontSize: 11, color: AppTheme.textMutedOf(context))),
                 ],
               ),
             ),
@@ -437,7 +437,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
-                color: isActive ? AppTheme.primary : AppTheme.textMuted,
+                color: isActive ? AppTheme.primary : AppTheme.textMutedOf(context),
               ),
             ),
             Icon(
@@ -445,7 +445,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                   ? Icons.arrow_upward
                   : Icons.arrow_downward,
               size: 14,
-              color: isActive ? AppTheme.primary : AppTheme.textMuted,
+              color: isActive ? AppTheme.primary : AppTheme.textMutedOf(context),
             ),
           ],
         ),
@@ -461,7 +461,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
       final isUp = fund.estimateChange >= 0;
       final fColor = fund.hasEstimate
           ? (isUp ? AppTheme.upColor : AppTheme.downColor)
-          : AppTheme.textMuted;
+          : AppTheme.textMutedOf(context);
 
       return InkWell(
         onTap: () => context.push('/detail/${fund.code}'),
@@ -470,7 +470,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
           margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
-            color: AppTheme.bgSecondary,
+            color: AppTheme.surfaceElevated(context),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Row(
@@ -483,7 +483,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: idx < 3 ? AppTheme.primary : AppTheme.textMuted,
+                      color: idx < 3 ? AppTheme.primary : AppTheme.textMutedOf(context),
                     )),
               ),
               // 名称 + 代码 + 类型标签
@@ -507,8 +507,8 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                     Row(
                       children: [
                         Text(fund.code,
-                            style: const TextStyle(
-                                fontSize: 11, color: AppTheme.textMuted)),
+                            style: TextStyle(
+                                fontSize: 11, color: AppTheme.textMutedOf(context))),
                         if (fund.type.isNotEmpty) ...[
                           const SizedBox(width: 4),
                           _buildTypeTag(fund.type),
@@ -528,8 +528,8 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
                     color: fund.netValue > 0
-                        ? AppTheme.textPrimary
-                        : AppTheme.textMuted,
+                        ? AppTheme.textPrimaryOf(context)
+                        : AppTheme.textMutedOf(context),
                   ),
                 ),
               ),
@@ -560,8 +560,8 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
               ),
               // 跳转箭头
               const SizedBox(width: 4),
-              const Icon(Icons.chevron_right,
-                  size: 16, color: AppTheme.textMuted),
+              Icon(Icons.chevron_right,
+                  size: 16, color: AppTheme.textMutedOf(context)),
             ],
           ),
         ),
@@ -600,8 +600,8 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
       textColor = Colors.teal;
       label = 'FOF';
     } else {
-      bgColor = AppTheme.textMuted.withValues(alpha: 0.08);
-      textColor = AppTheme.textMuted;
+      bgColor = AppTheme.textMutedOf(context).withValues(alpha: 0.08);
+      textColor = AppTheme.textMutedOf(context);
       label = type.length > 4 ? type.substring(0, 4) : type;
     }
 

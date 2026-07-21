@@ -17,8 +17,8 @@ class NavChartWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (history.isEmpty) {
-      return const Center(
-          child: Text('暂无数据', style: TextStyle(color: AppTheme.textMuted)));
+      return Center(
+          child: Text('暂无数据', style: TextStyle(color: AppTheme.textMutedOf(context))));
     }
 
     final spots = history
@@ -28,17 +28,18 @@ class NavChartWidget extends StatelessWidget {
         .toList();
 
     if (spots.length < 2) {
-      return const Center(
-          child: Text('数据不足', style: TextStyle(color: AppTheme.textMuted)));
+      return Center(
+          child: Text('数据不足', style: TextStyle(color: AppTheme.textMutedOf(context))));
     }
 
     final minY = spots.map((s) => s.y).reduce((a, b) => a < b ? a : b);
     final maxY = spots.map((s) => s.y).reduce((a, b) => a > b ? a : b);
     final range = maxY - minY;
 
-    // 判断整体趋势颜色
+    // 判断整体趋势颜色（走 changeColorOf 以适配暗色）
     final isUpOverall = spots.last.y >= spots.first.y;
-    final trendColor = isUpOverall ? AppTheme.upColor : AppTheme.downColor;
+    final trendColor =
+        AppTheme.changeColorOf(context, isUpOverall ? 1 : -1);
 
     return LineChart(
       LineChartData(
@@ -46,8 +47,8 @@ class NavChartWidget extends StatelessWidget {
           show: true,
           drawVerticalLine: false,
           horizontalInterval: range / 4,
-          getDrawingHorizontalLine: (value) => const FlLine(
-            color: AppTheme.borderLight,
+          getDrawingHorizontalLine: (value) => FlLine(
+            color: AppTheme.borderLightOf(context),
             strokeWidth: 0.5,
           ),
         ),
@@ -60,7 +61,7 @@ class NavChartWidget extends StatelessWidget {
                 return Text(
                   value.toStringAsFixed(2),
                   style:
-                      const TextStyle(fontSize: 9, color: AppTheme.textMuted),
+                      TextStyle(fontSize: 9, color: AppTheme.textMutedOf(context)),
                 );
               },
             ),

@@ -16,13 +16,24 @@ class HoldingsPage extends StatefulWidget {
 
 class _HoldingsPageState extends State<HoldingsPage>
     with WidgetsBindingObserver {
-  // 主控滚动器（表头）
   final ScrollController _headerScrollCtrl = ScrollController();
-  // 数据行的滚动器列表
   final List<ScrollController> _rowScrollCtrls = [];
-  bool _syncing = false; // 防止循环触发
+  bool _syncing = false;
 
   late final HoldingsBloc _bloc;
+  bool _hideMoney = false;
+
+  /// 列表密度：0 紧凑 / 1 标准 / 2 舒适
+  int _density = 1;
+  double get _rowVPad => const [8.0, 12.0, 16.0][_density];
+  double get _rowVMargin => const [3.0, 5.0, 7.0][_density];
+  double get _nameFont => const [13.0, 14.0, 15.0][_density];
+  IconData get _densityIcon => const [
+        Icons.density_small,
+        Icons.density_medium,
+        Icons.density_large,
+      ][_density];
+  String get _densityLabel => const ['紧凑', '标准', '舒适'][_density];
 
   @override
   void initState() {
@@ -32,23 +43,18 @@ class _HoldingsPageState extends State<HoldingsPage>
     if (_bloc.state.status == HoldingsStatus.initial) {
       _bloc.add(HoldingsLoad());
     } else if (_bloc.state.status == HoldingsStatus.loaded) {
-      // 已有数据时，进入页面自动静默刷新
       _bloc.add(HoldingsSilentRefresh());
     }
-    // 启动交易时间自动刷新
     _bloc.startAutoRefresh();
-    // 监听表头滚动，同步到所有数据行
     _headerScrollCtrl.addListener(_syncToRows);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      // App 回到前台：静默刷新 + 重启自动刷新
       _bloc.add(HoldingsSilentRefresh());
       _bloc.startAutoRefresh();
     } else if (state == AppLifecycleState.paused) {
-      // App 到后台：停止自动刷新（省电）
       _bloc.stopAutoRefresh();
     }
   }
@@ -103,35 +109,83 @@ class _HoldingsPageState extends State<HoldingsPage>
     super.dispose();
   }
 
-  // ─────────────────────────────────────────────────────────────
-  static const double _nameW = 90.0;
-  static const double _colW = 72.0;
+  // 设计标注：名列 128 / 数据列 80 / 水平边距 12
+  static const double _nameW = 128.0;
+  /// 数值列宽：容纳「昨估/昨净」+ 可选排序箭头 + 百分比
+  static const double _colW = 76.0;
   static const double _padH = 12.0;
 
   @override
   Widget build(BuildContext context) {
+    final brand = AppTheme.brandOf(context);
+    final elevated = AppTheme.surfaceElevated(context);
+    final page = AppTheme.surfacePage(context);
+    final textPrimary = AppTheme.textPrimaryOf(context);
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F6FA),
+      backgroundColor: page,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: elevated,
         elevation: 0,
         centerTitle: true,
-        title: const Text('我的持仓',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF1A1A1A),
-            )),
+        title: Text(
+          '我的持仓',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: textPrimary,
+          ),
+        ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.qr_code_scanner, color: AppTheme.primary),
-            tooltip: '截图导入',
-            onPressed: () => context.push('/import'),
+            icon: Icon(
+              _hideMoney ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+              color: brand,
+            ),
+            tooltip: _hideMoney ? '显示金额' : '隐藏金额',
+            onPressed: () => setState(() => _hideMoney = !_hideMoney),
+          ),
+          // 识图导入是差异化能力：淡 brand 底强调，与其余同权图标区分
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Material(
+              color: brand.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+                onTap: () => context.push('/import'),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.document_scanner_outlined,
+                          size: 18, color: brand),
+                      const SizedBox(width: 4),
+                      Text(
+                        '识图',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: brand,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
           IconButton(
-            icon: const Icon(Icons.add, color: AppTheme.primary),
+            icon: Icon(Icons.add_circle_outline, color: brand),
             tooltip: '添加持仓',
             onPressed: () => context.push('/search'),
+          ),
+          IconButton(
+            icon: Icon(Icons.settings_outlined, color: AppTheme.textSecondaryOf(context)),
+            tooltip: '设置',
+            onPressed: () => context.push('/settings'),
           ),
         ],
       ),
@@ -163,63 +217,94 @@ class _HoldingsPageState extends State<HoldingsPage>
   // ── 顶部汇总 ───────────────────────────────────────────────
   Widget _buildSummaryBar(HoldingsState state) {
     final s = state.summary;
-    final todayUp = s.todayProfit > 0;
-    final todayDown = s.todayProfit < 0;
-
-    // 从第一个持仓获取更新时间
     final firstHolding =
         state.holdings.isNotEmpty ? state.holdings.first : null;
     final changeUpdateTime = firstHolding?.changeUpdateTime ?? '';
-
-    // 时间感知标签
-    final estLabel = _estimateColumnLabel(state);
-    final navLabel = _navColumnLabel(state);
+    final estLabel = _estimateFullLabel(state);
+    final navLabel = _navFullLabel(state);
     final timeContext = '估算=$estLabel · 净值=$navLabel';
-
-    // 刷新时间提示
     final refreshHint = _formatRefreshTime(state.lastRefreshTime);
 
+    final elevated = AppTheme.surfaceElevated(context);
+    final muted = AppTheme.textMutedOf(context);
+    final primaryText = AppTheme.textPrimaryOf(context);
+    final border = AppTheme.borderLightOf(context);
+    final brand = AppTheme.brandOf(context);
+    final isDark = AppTheme.isDark(context);
+
+    final holdRate = s.totalProfitRate;
+    final todayRate = s.totalValue > 0 ? (s.todayProfit / s.totalValue) * 100 : 0.0;
+
+    final totalText = _hideMoney ? '****' : AppTheme.formatMoney(s.totalValue);
+    final todayMoney =
+        _hideMoney ? '****' : AppTheme.formatSignedMoney(s.todayProfit);
+    final holdMoney =
+        _hideMoney ? '****' : AppTheme.formatSignedMoney(s.totalProfit);
+
     return Container(
-      color: Colors.white,
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 14,
-        bottom: 14 + MediaQuery.of(context).padding.bottom * 0.2,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: elevated,
+        border: Border(bottom: BorderSide(color: border, width: 0.5)),
+        gradient: isDark
+            ? null
+            : LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  brand.withValues(alpha: 0.06),
+                  elevated,
+                ],
+              ),
       ),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text('总资产', style: TextStyle(fontSize: 12, color: muted, height: 1.2)),
+          const SizedBox(height: 6),
+          Text(
+            totalText,
+            style: TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.6,
+              height: 1.1,
+              color: primaryText,
+              fontFeatures: AppTheme.tabularFigures,
+            ),
+          ),
+          const SizedBox(height: 14),
           Row(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _sumItem('账户资产', AppTheme.formatMoney(s.totalValue)),
-              Container(
-                  width: 1,
-                  height: 32,
-                  color: const Color(0xFFEEEEEE),
-                  margin: const EdgeInsets.symmetric(horizontal: 20)),
-              _sumItem(
-                '今日收益',
-                '${s.todayProfit > 0 ? '+' : ''}${s.todayProfit.toStringAsFixed(2)}',
-                color: todayUp
-                    ? AppTheme.upColor
-                    : (todayDown
-                        ? AppTheme.downColor
-                        : const Color(0xFF1A1A1A)),
+              Expanded(
+                child: _sumMetricCard(
+                  label: '今日收益',
+                  money: todayMoney,
+                  rate: _hideMoney ? null : todayRate,
+                  value: s.todayProfit,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _sumMetricCard(
+                  label: '持有收益',
+                  money: holdMoney,
+                  rate: _hideMoney ? null : holdRate,
+                  value: s.totalProfit,
+                ),
               ),
             ],
           ),
-          // 显示数据类型、更新时间和刷新时间
           Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.only(top: 10),
             child: Text(
               [
                 timeContext,
                 if (changeUpdateTime.isNotEmpty) changeUpdateTime,
                 if (refreshHint != null) refreshHint,
               ].join(' · '),
-              style: const TextStyle(fontSize: 10, color: Color(0xFF999999)),
+              style: TextStyle(fontSize: 11, color: muted, height: 1.3),
             ),
           ),
         ],
@@ -227,7 +312,72 @@ class _HoldingsPageState extends State<HoldingsPage>
     );
   }
 
-  /// 格式化刷新时间提示
+  Widget _sumMetricCard({
+    required String label,
+    required String money,
+    required double? rate,
+    required double value,
+  }) {
+    final muted = AppTheme.textMutedOf(context);
+    final color = AppTheme.changeColorOf(context, value);
+    final bg = AppTheme.changeBgColorOf(context, value);
+    final border = AppTheme.borderLightOf(context);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        border: Border.all(color: border.withValues(alpha: 0.8), width: 0.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: TextStyle(fontSize: 11, color: muted)),
+          const SizedBox(height: 4),
+          Text(
+            money,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: color,
+              fontFeatures: AppTheme.tabularFigures,
+            ),
+          ),
+          if (rate != null) ...[
+            const SizedBox(height: 6),
+            _changePill(rate),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _changePill(double value) {
+    final fg = AppTheme.changeColorOf(context, value);
+    final bg = AppTheme.changeBgColorOf(context, value);
+    final arrow = value > 0 ? '▲' : value < 0 ? '▼' : '–';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+      ),
+      child: Text(
+        '$arrow ${AppTheme.formatPercent(value)}',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: fg,
+          fontFeatures: AppTheme.tabularFigures,
+          height: 1.2,
+        ),
+      ),
+    );
+  }
+
   String? _formatRefreshTime(DateTime? time) {
     if (time == null) return null;
     final now = DateTime.now();
@@ -238,26 +388,26 @@ class _HoldingsPageState extends State<HoldingsPage>
     return '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}更新';
   }
 
-  Widget _sumItem(String label, String val, {Color? color}) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label,
-            style: const TextStyle(fontSize: 11, color: Color(0xFF999999))),
-        const SizedBox(height: 4),
-        Text(val,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
-              color: color ?? const Color(0xFF1A1A1A),
-            )),
-      ],
-    );
+  /// 表头用短文案（窄屏横滑首屏也能读全）；汇总条仍用完整「昨日估算」等
+  String _estimateColumnLabel(HoldingsState state) {
+    final now = DateTime.now();
+    final h = now.hour;
+    final m = now.minute;
+    final weekday = now.weekday;
+    final isWeekend = weekday == 6 || weekday == 7;
+    if (isWeekend) return '上日估';
+    if (h < 9 || (h == 9 && m < 30)) return '昨估';
+    return '今估';
   }
 
-  // ── 表头 ───────────────────────────────────────────────────
-  /// 时间感知的估算列标签
-  String _estimateColumnLabel(HoldingsState state) {
+  String _navColumnLabel(HoldingsState state) {
+    if (state.holdings.isNotEmpty && state.holdings.first.navUpdated) {
+      return '今净';
+    }
+    return '昨净';
+  }
+
+  String _estimateFullLabel(HoldingsState state) {
     final now = DateTime.now();
     final h = now.hour;
     final m = now.minute;
@@ -268,9 +418,7 @@ class _HoldingsPageState extends State<HoldingsPage>
     return '今日估算';
   }
 
-  /// 时间感知的净值列标签
-  String _navColumnLabel(HoldingsState state) {
-    // 净值始终显示上一发布日数据，只有 navUpdated=true 时才是今日
+  String _navFullLabel(HoldingsState state) {
     if (state.holdings.isNotEmpty && state.holdings.first.navUpdated) {
       return '今日净值';
     }
@@ -281,11 +429,12 @@ class _HoldingsPageState extends State<HoldingsPage>
     final estLabel = _estimateColumnLabel(state);
     final navLabel = _navColumnLabel(state);
     return Container(
-      color: const Color(0xFFFAFAFA),
-      padding: const EdgeInsets.symmetric(horizontal: _padH, vertical: 8),
+      color: AppTheme.surfaceTableHeader(context),
+      padding: const EdgeInsets.symmetric(horizontal: _padH, vertical: 10),
       child: Row(
         children: [
-          _sortHeader('基金名称', _nameW, HoldingsSortField.name, state),
+          _sortHeader('基金名称', _nameW, HoldingsSortField.name, state,
+              alignEnd: false),
           Expanded(
             child: SingleChildScrollView(
               controller: _headerScrollCtrl,
@@ -307,50 +456,95 @@ class _HoldingsPageState extends State<HoldingsPage>
               ),
             ),
           ),
+          // 密度切换：紧凑/标准/舒适，就近放列表视图控件
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _density = (_density + 1) % 3),
+            child: Tooltip(
+              message: '密度：$_densityLabel',
+              child: Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: Icon(
+                  _densityIcon,
+                  size: 18,
+                  color: AppTheme.textMutedOf(context),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _sortHeader(String label, double width, HoldingsSortField field,
-      HoldingsState state) {
+  Widget _sortHeader(
+    String label,
+    double width,
+    HoldingsSortField field,
+    HoldingsState state, {
+    bool alignEnd = true,
+  }) {
     final isActive = state.sortField == field;
+    final brand = AppTheme.brandOf(context);
+    final muted = AppTheme.textMutedOf(context);
+    final style = TextStyle(
+      fontSize: 11,
+      height: 1.1,
+      color: isActive ? brand : muted,
+      fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+    );
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: () => _bloc.add(HoldingsChangeSort(field)),
       child: SizedBox(
         width: width,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                color: isActive ? AppTheme.primary : const Color(0xFF999999),
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+        height: 28,
+        child: alignEnd
+            ? Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (isActive)
+                    Icon(
+                      state.sortAsc
+                          ? Icons.arrow_drop_up
+                          : Icons.arrow_drop_down,
+                      size: 14,
+                      color: brand,
+                    ),
+                  Text(label, style: style, maxLines: 1, softWrap: false),
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: style,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (isActive)
+                    Icon(
+                      state.sortAsc
+                          ? Icons.arrow_drop_up
+                          : Icons.arrow_drop_down,
+                      size: 14,
+                      color: brand,
+                    ),
+                ],
               ),
-            ),
-            if (isActive)
-              Icon(
-                state.sortAsc ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-                size: 16,
-                color: AppTheme.primary,
-              ),
-          ],
-        ),
       ),
     );
   }
 
-  // ── 表格主体 ────────────────────────────────────────────────
   Widget _buildTableBody(HoldingsState state) {
     return RefreshIndicator(
-      color: AppTheme.primary,
+      color: AppTheme.brandOf(context),
       displacement: 40,
       onRefresh: () async {
         _bloc.add(HoldingsRefresh());
-        // 等待 isRefreshing 变回 false
         await _bloc.stream.firstWhere(
           (s) => !s.isRefreshing,
           orElse: () => state,
@@ -367,45 +561,29 @@ class _HoldingsPageState extends State<HoldingsPage>
 
   Widget _buildRow(HoldingWithProfit h, int idx) {
     final dayPct = double.tryParse(h.todayChange) ?? 0;
-    final isUp = dayPct > 0;
-    final isFlat = dayPct == 0;
-    final pctColor = isFlat
-        ? const Color(0xFF999999)
-        : (isUp ? AppTheme.upColor : AppTheme.downColor);
-    final pctStr = isFlat
-        ? '${dayPct.toStringAsFixed(2)}%'
-        : '${isUp ? '+' : ''}${dayPct.toStringAsFixed(2)}%';
-
     final profitVal = double.tryParse(h.profitRate) ?? 0;
     final estChange = h.estimateChange ?? 0;
     final hasEst =
         h.estimateTime?.isNotEmpty == true || estChange.abs() > 0.001;
-    final estUp = estChange > 0;
-    final estFlat = estChange.abs() <= 0.001 && hasEst;
-    final estCol = estFlat
-        ? const Color(0xFF999999)
-        : (estUp ? AppTheme.upColor : AppTheme.downColor);
+
+    final card = AppTheme.surfaceCard(context);
+    final primaryText = AppTheme.textPrimaryOf(context);
+    final muted = AppTheme.textMutedOf(context);
+    final brightness = Theme.of(context).brightness;
 
     return GestureDetector(
       onTap: () => context.push('/detail/${h.code}'),
       onLongPress: () => _showActionMenu(h),
       child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: _padH, vertical: 4),
-        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
+        margin: EdgeInsets.symmetric(horizontal: _padH, vertical: _rowVMargin),
+        padding: EdgeInsets.symmetric(vertical: _rowVPad, horizontal: 6),
         decoration: BoxDecoration(
-          color: AppTheme.bgCard,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          color: card,
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          boxShadow: AppTheme.cardShadow(brightness),
         ),
         child: Row(
           children: [
-            // ── 名称（固定左）────────────────────────────
             SizedBox(
               width: _nameW,
               child: Column(
@@ -413,63 +591,40 @@ class _HoldingsPageState extends State<HoldingsPage>
                 children: [
                   Text(
                     h.name.isEmpty ? h.code : h.name,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: Color(0xFF1A1A1A),
+                    style: TextStyle(
+                      fontSize: _nameFont,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
+                      color: primaryText,
                     ),
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(h.code,
-                          style: const TextStyle(
-                              fontSize: 10, color: Color(0xFFBBBBBB))),
-                      // API获取失败标记
+                      Text(
+                        h.code,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: muted,
+                          fontFeatures: AppTheme.tabularFigures,
+                        ),
+                      ),
+                      if (hasEst) ...[
+                        const SizedBox(width: 6),
+                        _miniEstChip(estChange),
+                      ],
                       if (h.hasError) ...[
                         const SizedBox(width: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 3, vertical: 1),
-                          decoration: BoxDecoration(
-                            color:
-                                const Color(0xFFFF9800).withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                          child: const Text('获取失败',
-                              style: TextStyle(
-                                  fontSize: 8,
-                                  color: Color(0xFFE65100),
-                                  fontWeight: FontWeight.w500)),
-                        ),
-                      ],
-                      // 净值已更新标签
-                      if (h.navUpdated) ...[
-                        const SizedBox(width: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 3, vertical: 1),
-                          decoration: BoxDecoration(
-                            color:
-                                const Color(0xFF4CAF50).withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                          child: const Text('已更新',
-                              style: TextStyle(
-                                  fontSize: 8,
-                                  color: Color(0xFF4CAF50),
-                                  fontWeight: FontWeight.w500)),
-                        ),
+                        _statusChip('失败', isWarning: true),
                       ],
                     ],
                   ),
                 ],
               ),
             ),
-            // ── 数据列（可滚动）──────────────────────────
             Expanded(
               child: SingleChildScrollView(
                 controller: _rowScrollCtrls[idx],
@@ -478,26 +633,33 @@ class _HoldingsPageState extends State<HoldingsPage>
                 child: Row(
                   children: [
                     _dCell(
-                        h.marketValue > 0
-                            ? h.marketValue.toStringAsFixed(2)
-                            : '--',
-                        const Color(0xFF1A1A1A),
-                        _colW),
+                      _hideMoney
+                          ? '****'
+                          : (h.marketValue > 0
+                              ? h.marketValue.toStringAsFixed(2)
+                              : '--'),
+                      primaryText,
+                      _colW,
+                    ),
+                    _pctCell(
+                      hasEst ? estChange : null,
+                      _colW,
+                    ),
+                    _pctCell(dayPct, _colW),
                     _dCell(
-                        hasEst
-                            ? '${estUp ? '+' : ''}${estChange.toStringAsFixed(2)}%'
-                            : '--',
-                        estCol,
-                        _colW),
-                    _dCell(pctStr, pctColor, _colW),
+                      _hideMoney
+                          ? '****'
+                          : AppTheme.formatSignedMoney(h.todayProfit),
+                      AppTheme.changeColorOf(context, h.todayProfit),
+                      _colW,
+                    ),
                     _dCell(
-                        '${h.todayProfit > 0 && h.todayProfit != 0 ? '+' : ''}${h.todayProfit.toStringAsFixed(2)}',
-                        AppTheme.changeColor(h.todayProfit),
-                        _colW),
-                    _dCell(
-                        '${profitVal > 0 && profitVal != 0 ? '+' : ''}${h.profit.toStringAsFixed(2)}',
-                        AppTheme.changeColor(profitVal),
-                        _colW),
+                      _hideMoney
+                          ? '****'
+                          : AppTheme.formatSignedMoney(h.profit),
+                      AppTheme.changeColorOf(context, profitVal),
+                      _colW,
+                    ),
                   ],
                 ),
               ),
@@ -508,32 +670,104 @@ class _HoldingsPageState extends State<HoldingsPage>
     );
   }
 
-  Widget _dCell(String t, Color c, double w) {
-    return SizedBox(
-      width: w,
-      child: Text(t,
-          textAlign: TextAlign.right,
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c),
-          overflow: TextOverflow.ellipsis),
+  Widget _statusChip(String label, {bool isWarning = false}) {
+    final bg =
+        isWarning ? AppTheme.statusWarningSoft : AppTheme.statusSuccessSoft;
+    final fg =
+        isWarning ? AppTheme.statusWarning : AppTheme.statusSuccess;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          color: fg,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
     );
   }
 
-  // ── 空状态 ─────────────────────────────────────────────────
+  Widget _miniEstChip(double estChange) {
+    final fg = AppTheme.changeColorOf(context, estChange);
+    final bg = AppTheme.changeBgColorOf(context, estChange);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+      ),
+      child: Text(
+        '估${AppTheme.formatPercent(estChange)}',
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          color: fg,
+          fontFeatures: AppTheme.tabularFigures,
+        ),
+      ),
+    );
+  }
+
+  Widget _pctCell(double? value, double w) {
+    final muted = AppTheme.textMutedOf(context);
+    if (value == null) {
+      return SizedBox(
+        width: w,
+        child: Text(
+          '--',
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: 12, color: muted),
+        ),
+      );
+    }
+    return SizedBox(
+      width: w,
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: _changePill(value),
+      ),
+    );
+  }
+
+  Widget _dCell(String t, Color c, double w) {
+    return SizedBox(
+      width: w,
+      child: Text(
+        t,
+        textAlign: TextAlign.right,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: c,
+          fontFeatures: AppTheme.tabularFigures,
+        ),
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+
   Widget _buildError(String msg) {
+    final muted = AppTheme.textMutedOf(context);
+    final disabled = AppTheme.textDisabledOf(context);
+    final brand = AppTheme.brandOf(context);
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.cloud_off, size: 48, color: Color(0xFFCCCCCC)),
+          Icon(Icons.cloud_off, size: 48, color: disabled),
           const SizedBox(height: 12),
-          const Text('加载失败',
-              style: TextStyle(fontSize: 14, color: Color(0xFF999999))),
+          Text('加载失败', style: TextStyle(fontSize: 14, color: muted)),
           const SizedBox(height: 4),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 40),
             child: Text(
               msg,
-              style: const TextStyle(fontSize: 11, color: Color(0xFFBBBBBB)),
+              style: TextStyle(fontSize: 11, color: disabled),
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -545,14 +779,17 @@ class _HoldingsPageState extends State<HoldingsPage>
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
               decoration: BoxDecoration(
-                color: AppTheme.primary,
-                borderRadius: BorderRadius.circular(18),
+                color: brand,
+                borderRadius: BorderRadius.circular(AppTheme.radiusPill),
               ),
-              child: const Text('重试',
-                  style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.white,
-                      fontWeight: FontWeight.w500)),
+              child: const Text(
+                '重试',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppTheme.textInverse,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ),
           ),
         ],
@@ -561,29 +798,46 @@ class _HoldingsPageState extends State<HoldingsPage>
   }
 
   Widget _buildEmpty() {
+    final muted = AppTheme.textMutedOf(context);
+    final disabled = AppTheme.textDisabledOf(context);
+    final brand = AppTheme.brandOf(context);
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.account_balance_wallet_outlined,
-              size: 48, color: Color(0xFFCCCCCC)),
+          Icon(Icons.account_balance_wallet_outlined,
+              size: 48, color: disabled),
           const SizedBox(height: 12),
-          const Text('暂无持仓',
-              style: TextStyle(fontSize: 14, color: Color(0xFF999999))),
+          Text('暂无持仓', style: TextStyle(fontSize: 14, color: muted)),
           const SizedBox(height: 16),
           GestureDetector(
             onTap: () => context.push('/search'),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
               decoration: BoxDecoration(
-                color: AppTheme.primary,
-                borderRadius: BorderRadius.circular(18),
+                color: brand,
+                borderRadius: BorderRadius.circular(AppTheme.radiusPill),
               ),
-              child: const Text('添加持仓',
-                  style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.white,
-                      fontWeight: FontWeight.w500)),
+              child: const Text(
+                '添加持仓',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppTheme.textInverse,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: () => context.push('/import'),
+            child: Text(
+              '截图导入',
+              style: TextStyle(
+                fontSize: 13,
+                color: brand,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],
@@ -591,40 +845,79 @@ class _HoldingsPageState extends State<HoldingsPage>
     );
   }
 
-  // ── 骨架屏 ─────────────────────────────────────────────────
   Widget _buildSkeleton() {
+    final elevated = AppTheme.surfaceElevated(context);
+    final border = AppTheme.borderOf(context);
+    final sk = AppTheme.borderLightOf(context);
+
+    Widget skBox(double w, double h) => Container(
+          width: w,
+          height: h,
+          decoration: BoxDecoration(
+            color: sk,
+            borderRadius: BorderRadius.circular(3),
+          ),
+        );
+
     return Column(
       children: [
         Container(
-          color: Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          width: double.infinity,
+          color: elevated,
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _skItem(),
-              Container(
-                  width: 1,
-                  height: 32,
-                  color: const Color(0xFFEEEEEE),
-                  margin: const EdgeInsets.symmetric(horizontal: 20)),
-              _skItem(),
+              skBox(48, 12),
+              const SizedBox(height: 8),
+              skBox(140, 24),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: skBox(80, 28)),
+                  Expanded(child: skBox(80, 28)),
+                ],
+              ),
             ],
           ),
         ),
-        _buildTableHeaderSkeleton(),
+        Container(
+          color: AppTheme.surfaceTableHeader(context),
+          padding:
+              const EdgeInsets.symmetric(horizontal: _padH, vertical: 10),
+          child: Row(
+            children: [
+              SizedBox(width: _nameW, child: skBox(56, 12)),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const NeverScrollableScrollPhysics(),
+                  child: Row(
+                    children: List.generate(
+                      5,
+                      (_) => Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: SizedBox(width: _colW - 8, child: skBox(52, 12)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
         Expanded(
           child: ListView.builder(
             padding: const EdgeInsets.only(top: 4, bottom: 4),
             itemCount: 4,
             itemBuilder: (_, __) => Container(
               margin:
-                  const EdgeInsets.symmetric(horizontal: _padH, vertical: 3),
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                border: Border(
-                  bottom: BorderSide(color: Color(0xFFF0F0F0), width: 0.5),
-                ),
+                  const EdgeInsets.symmetric(horizontal: _padH, vertical: 4),
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+              decoration: BoxDecoration(
+                color: elevated,
+                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                border: Border.all(color: border, width: 0.5),
               ),
               child: Row(
                 children: [
@@ -633,23 +926,20 @@ class _HoldingsPageState extends State<HoldingsPage>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _skBox(70, 12),
-                        const SizedBox(height: 4),
-                        _skBox(44, 10),
+                        skBox(90, 13),
+                        const SizedBox(height: 6),
+                        skBox(44, 11),
                       ],
                     ),
                   ),
                   Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      physics: const NeverScrollableScrollPhysics(),
-                      child: Row(
-                        children: List.generate(
-                          5,
-                          (_) => Padding(
-                            padding: const EdgeInsets.only(left: 16),
-                            child: _skBox(52, 12),
-                          ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: List.generate(
+                        3,
+                        (_) => Padding(
+                          padding: const EdgeInsets.only(left: 12),
+                          child: skBox(48, 12),
                         ),
                       ),
                     ),
@@ -663,171 +953,113 @@ class _HoldingsPageState extends State<HoldingsPage>
     );
   }
 
-  Widget _skItem() => Column(
-        children: [
-          _skBox(44, 11),
-          const SizedBox(height: 6),
-          _skBox(72, 17),
-        ],
-      );
-
-  Widget _skBox(double w, double h) => Container(
-        width: w,
-        height: h,
-        decoration: BoxDecoration(
-          color: const Color(0xFFF0F0F0),
-          borderRadius: BorderRadius.circular(3),
-        ),
-      );
-
-  // ── 骨架屏占位表头 ─────────────────────────────────────────
-  Widget _buildTableHeaderSkeleton() {
-    const headerStyle = TextStyle(fontSize: 12, color: Color(0xFF999999));
-    return Container(
-      color: const Color(0xFFFAFAFA),
-      padding: const EdgeInsets.symmetric(horizontal: _padH, vertical: 8),
-      child: const Row(
-        children: [
-          SizedBox(
-            width: _nameW,
-            child: Text('基金名称', style: headerStyle),
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: ClampingScrollPhysics(),
-              child: Row(
-                children: [
-                  SizedBox(
-                      width: _colW,
-                      child: Text('持仓市值',
-                          style: headerStyle, textAlign: TextAlign.right)),
-                  SizedBox(
-                      width: _colW,
-                      child: Text('今日估算',
-                          style: headerStyle, textAlign: TextAlign.right)),
-                  SizedBox(
-                      width: _colW,
-                      child: Text('昨日净值',
-                          style: headerStyle, textAlign: TextAlign.right)),
-                  SizedBox(
-                      width: _colW,
-                      child: Text('今日收益',
-                          style: headerStyle, textAlign: TextAlign.right)),
-                  SizedBox(
-                      width: _colW,
-                      child: Text('持有收益',
-                          style: headerStyle, textAlign: TextAlign.right)),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── 底部链接 ───────────────────────────────────────────────
+  // ── 底部：刷新状态 + 真实入口 ───────────────────────────────
   Widget _buildBottomLinks(HoldingsState state) {
     final isInTrading = HoldingsBloc.isInTradingTime();
+    final page = AppTheme.surfacePage(context);
+    final muted = AppTheme.textMutedOf(context);
+    const success = AppTheme.statusSuccess;
+    final disabled = AppTheme.textDisabledOf(context);
+
+    Widget link({
+      required Widget leading,
+      required String label,
+      required VoidCallback? onTap,
+      Color? color,
+    }) {
+      return GestureDetector(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              leading,
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(fontSize: 12, color: color ?? muted),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Container(
-      color: const Color(0xFFF5F6FA),
+      color: page,
       padding: EdgeInsets.only(
-        top: 16,
-        bottom: 24 + MediaQuery.of(context).padding.bottom,
+        top: 12,
+        bottom: 16 + MediaQuery.of(context).padding.bottom,
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          // 自动刷新状态指示
-          GestureDetector(
+          link(
             onTap:
                 state.isRefreshing ? null : () => _bloc.add(HoldingsRefresh()),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (state.isRefreshing)
-                    const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 1.5, color: Color(0xFF999999)),
-                    )
-                  else if (isInTrading)
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF4CAF50),
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Color(0xFF4CAF50),
-                            blurRadius: 4,
-                            spreadRadius: 1,
-                          )
-                        ],
-                      ),
-                    )
-                  else
-                    const Icon(Icons.access_time,
-                        size: 12, color: Color(0xFFBBBBBB)),
-                  const SizedBox(width: 4),
-                  Text(
-                    state.isRefreshing
-                        ? '刷新中'
-                        : (isInTrading ? '自动刷新中' : '刷新数据'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isInTrading && !state.isRefreshing
-                          ? const Color(0xFF4CAF50)
-                          : const Color(0xFF999999),
+            leading: state.isRefreshing
+                ? SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.5,
+                      color: muted,
                     ),
-                  ),
-                ],
-              ),
-            ),
+                  )
+                : isInTrading
+                    ? Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: success,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: success.withValues(alpha: 0.5),
+                              blurRadius: 4,
+                              spreadRadius: 1,
+                            ),
+                          ],
+                        ),
+                      )
+                    : Icon(Icons.access_time, size: 12, color: disabled),
+            label: state.isRefreshing
+                ? '刷新中'
+                : (isInTrading ? '自动刷新中' : '刷新数据'),
+            color: isInTrading && !state.isRefreshing ? success : muted,
           ),
-          const SizedBox(width: 24),
-          GestureDetector(
-            onTap: () => context.push('/import'),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.qr_code_scanner,
-                      size: 14, color: Color(0xFF999999)),
-                  SizedBox(width: 4),
-                  Text('截图导入',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF999999))),
-                ],
-              ),
-            ),
+          const SizedBox(width: 8),
+          link(
+            onTap: () => context.push('/analysis'),
+            leading: Icon(Icons.pie_chart_outline, size: 14, color: muted),
+            label: '收益分析',
           ),
-          const SizedBox(width: 24),
-          GestureDetector(
-            onTap: () => context.push('/search'),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Text('添加持仓',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF999999))),
-            ),
+          const SizedBox(width: 8),
+          link(
+            onTap: () => context.push('/trades'),
+            leading: Icon(Icons.receipt_long_outlined, size: 14, color: muted),
+            label: '交易记录',
           ),
         ],
       ),
     );
   }
 
-  // ── 长按菜单 ───────────────────────────────────────────────
   void _showActionMenu(HoldingWithProfit h) {
+    final elevated = AppTheme.surfaceElevated(context);
+    final primaryText = AppTheme.textPrimaryOf(context);
+    final muted = AppTheme.textMutedOf(context);
+    final brand = AppTheme.brandOf(context);
+    final border = AppTheme.borderOf(context);
+
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: elevated,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppTheme.radiusSheet),
+        ),
       ),
       builder: (ctx) => SafeArea(
         child: Column(
@@ -838,34 +1070,37 @@ class _HoldingsPageState extends State<HoldingsPage>
               width: 36,
               height: 4,
               decoration: BoxDecoration(
-                color: const Color(0xFFEEEEEE),
+                color: border,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
             const SizedBox(height: 16),
-            Text(h.name.isEmpty ? h.code : h.name,
-                style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF1A1A1A))),
-            Text(h.code,
-                style: const TextStyle(fontSize: 12, color: Color(0xFF999999))),
+            Text(
+              h.name.isEmpty ? h.code : h.name,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: primaryText,
+              ),
+            ),
+            Text(h.code, style: TextStyle(fontSize: 12, color: muted)),
             const SizedBox(height: 16),
-            const Divider(height: 1),
+            Divider(height: 1, color: border),
             ListTile(
-              leading: const Icon(Icons.edit_outlined, color: AppTheme.primary),
+              leading: Icon(Icons.edit_outlined, color: brand),
               title: const Text('修改持仓'),
               onTap: () {
                 Navigator.pop(ctx);
-                // 暂无编辑页，去搜索页重新添加
                 context.push('/search');
               },
             ),
             ListTile(
-              leading:
-                  const Icon(Icons.delete_outline, color: Color(0xFFEE0A24)),
-              title: const Text('删除持仓',
-                  style: TextStyle(color: Color(0xFFEE0A24))),
+              leading: const Icon(Icons.delete_outline,
+                  color: AppTheme.statusError),
+              title: const Text(
+                '删除持仓',
+                style: TextStyle(color: AppTheme.statusError),
+              ),
               onTap: () {
                 Navigator.pop(ctx);
                 _confirmDelete(h);
@@ -886,13 +1121,18 @@ class _HoldingsPageState extends State<HoldingsPage>
         content: Text('删除 ${h.name.isEmpty ? h.code : h.name} 的持仓？'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
           TextButton(
             onPressed: () {
               Navigator.pop(ctx);
               _bloc.add(HoldingsDelete(h.code));
             },
-            child: const Text('删除', style: TextStyle(color: Color(0xFFEE0A24))),
+            child: const Text(
+              '删除',
+              style: TextStyle(color: AppTheme.statusError),
+            ),
           ),
         ],
       ),

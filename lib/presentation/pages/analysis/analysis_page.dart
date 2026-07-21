@@ -19,10 +19,10 @@ class AnalysisPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.bgPrimary,
+
       appBar: AppBar(
         title: const Text('收益分析'),
-        backgroundColor: AppTheme.bgSecondary,
+
         actions: [
           IconButton(
             icon: const Icon(Icons.trending_up),
@@ -41,7 +41,7 @@ class AnalysisPage extends StatelessWidget {
             }
 
             if (state.holdings.isEmpty) {
-              return _buildEmpty();
+              return _buildEmpty(context);
             }
 
             final summary = state.summary;
@@ -78,25 +78,25 @@ class AnalysisPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // 总览卡片
-                  _buildOverviewCard(summary, upCount, holdings.length),
+                  _buildOverviewCard(context, summary, upCount, holdings.length),
                   const SizedBox(height: 20),
 
                   // 收益率排行
-                  _buildSectionTitle('收益排行'),
+                  _buildSectionTitle(context, '收益排行'),
                   const SizedBox(height: 10),
-                  _buildProfitLeaderboard(sortedByProfit.take(5).toList()),
+                  _buildProfitLeaderboard(context, sortedByProfit.take(5).toList()),
                   const SizedBox(height: 20),
 
                   // 持仓分布
-                  _buildSectionTitle('持仓分布'),
+                  _buildSectionTitle(context, '持仓分布'),
                   const SizedBox(height: 10),
-                  _buildTypeDistribution(sortedTypes),
+                  _buildTypeDistribution(context, sortedTypes),
                   const SizedBox(height: 20),
 
                   // 持仓明细（按金额排序）
-                  _buildSectionTitle('持仓明细（按金额）'),
+                  _buildSectionTitle(context, '持仓明细（按金额）'),
                   const SizedBox(height: 10),
-                  _buildHoldingsDetail(sortedByAmount, holdings),
+                  _buildHoldingsDetail(context, sortedByAmount, holdings),
                   const SizedBox(height: 80),
                 ],
               ),
@@ -107,26 +107,26 @@ class AnalysisPage extends StatelessWidget {
     );
   }
 
-  Widget _buildEmpty() {
+  Widget _buildEmpty(BuildContext context) {
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(Icons.analytics_outlined,
-              size: 64, color: AppTheme.textSecondary.withValues(alpha: 0.3)),
+              size: 64, color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.3)),
           const SizedBox(height: 16),
           const Text('暂无持仓数据',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           Text('添加基金后查看收益分析',
               style: TextStyle(
-                  color: AppTheme.textSecondary.withValues(alpha: 0.6))),
+                  color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.6))),
         ],
       ),
     );
   }
 
-  Widget _buildOverviewCard(HoldingSummary s, int upCount, int totalCount) {
+  Widget _buildOverviewCard(BuildContext context, HoldingSummary s, int upCount, int totalCount) {
     final isUp = s.totalProfit >= 0;
     return Container(
       padding: const EdgeInsets.all(20),
@@ -234,15 +234,15 @@ class AnalysisPage extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionTitle(String title) {
+  Widget _buildSectionTitle(BuildContext context, String title) {
     return Text(title,
-        style: const TextStyle(
+        style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.bold,
-            color: AppTheme.textPrimary));
+            color: AppTheme.textPrimaryOf(context)));
   }
 
-  Widget _buildProfitLeaderboard(List holdings) {
+  Widget _buildProfitLeaderboard(BuildContext context, List holdings) {
     return Column(
       children: holdings.asMap().entries.map((e) {
         final idx = e.key;
@@ -257,7 +257,7 @@ class AnalysisPage extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
-            color: AppTheme.bgSecondary,
+            color: AppTheme.surfaceElevated(context),
             borderRadius: BorderRadius.circular(10),
             border: idx == 0
                 ? Border.all(
@@ -272,7 +272,7 @@ class AnalysisPage extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: idx < 3
                       ? Colors.amber.withValues(alpha: 0.1)
-                      : AppTheme.bgPrimary,
+                      : AppTheme.surfacePage(context),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Center(
@@ -280,7 +280,7 @@ class AnalysisPage extends StatelessWidget {
                       style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: idx < 3 ? Colors.amber : AppTheme.textMuted)),
+                          color: idx < 3 ? Colors.amber : AppTheme.textMutedOf(context))),
                 ),
               ),
               const SizedBox(width: 12),
@@ -296,7 +296,7 @@ class AnalysisPage extends StatelessWidget {
                         style: TextStyle(
                             fontSize: 11,
                             color:
-                                AppTheme.textSecondary.withValues(alpha: 0.7))),
+                                AppTheme.textSecondaryOf(context).withValues(alpha: 0.7))),
                   ],
                 ),
               ),
@@ -324,7 +324,7 @@ class AnalysisPage extends StatelessWidget {
     );
   }
 
-  Widget _buildTypeDistribution(List<MapEntry<String, double>> types) {
+  Widget _buildTypeDistribution(BuildContext context, List<MapEntry<String, double>> types) {
     final total = types.fold<double>(0, (sum, e) => sum + e.value);
     if (total == 0) return const SizedBox.shrink();
 
@@ -340,7 +340,7 @@ class AnalysisPage extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.bgSecondary,
+        color: AppTheme.surfaceElevated(context),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -379,8 +379,8 @@ class AnalysisPage extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Text(e.value.key,
-                      style: const TextStyle(
-                          fontSize: 13, color: AppTheme.textPrimary)),
+                      style: TextStyle(
+                          fontSize: 13, color: AppTheme.textPrimaryOf(context))),
                   const Spacer(),
                   Text('¥${e.value.value.toStringAsFixed(0)}',
                       style: const TextStyle(
@@ -390,7 +390,7 @@ class AnalysisPage extends StatelessWidget {
                       style: TextStyle(
                           fontSize: 12,
                           color:
-                              AppTheme.textSecondary.withValues(alpha: 0.7))),
+                              AppTheme.textSecondaryOf(context).withValues(alpha: 0.7))),
                 ],
               ),
             );
@@ -400,7 +400,7 @@ class AnalysisPage extends StatelessWidget {
     );
   }
 
-  Widget _buildHoldingsDetail(List holdings, List allHoldings) {
+  Widget _buildHoldingsDetail(BuildContext context, List holdings, List allHoldings) {
     final total = allHoldings.fold<double>(0.0, (s, x) => s + x.marketValue);
     return Column(
       children: holdings.map((h) {
@@ -412,7 +412,7 @@ class AnalysisPage extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: AppTheme.bgSecondary,
+            color: AppTheme.surfaceElevated(context),
             borderRadius: BorderRadius.circular(10),
           ),
           child: Column(
@@ -431,7 +431,7 @@ class AnalysisPage extends StatelessWidget {
                             '${h.code} · ${(ratio * 100).toStringAsFixed(1)}% 仓位',
                             style: TextStyle(
                                 fontSize: 11,
-                                color: AppTheme.textSecondary
+                                color: AppTheme.textSecondaryOf(context)
                                     .withValues(alpha: 0.7))),
                       ],
                     ),
@@ -458,7 +458,7 @@ class AnalysisPage extends StatelessWidget {
                 borderRadius: BorderRadius.circular(3),
                 child: LinearProgressIndicator(
                   value: ratio.clamp(0.0, 1.0),
-                  backgroundColor: AppTheme.bgPrimary,
+
                   valueColor: AlwaysStoppedAnimation(isUp
                       ? AppTheme.upColor.withValues(alpha: 0.7)
                       : AppTheme.downColor.withValues(alpha: 0.7)),

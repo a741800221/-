@@ -54,15 +54,15 @@ class _SearchPageState extends State<SearchPage> {
         BlocProvider<HomeBloc>.value(value: _homeBloc),
       ],
       child: Scaffold(
-        backgroundColor: AppTheme.bgPrimary,
+
         appBar: AppBar(
-          backgroundColor: AppTheme.bgPrimary,
+
           elevation: 0,
           titleSpacing: 0,
           title: _buildSearchBar(),
         ),
         body: BlocBuilder<SearchBloc, SearchState>(
-          builder: (ctx, state) {
+          builder: (context, state) {
             return Column(
               children: [
                 if (state.status == SearchStatus.loading)
@@ -73,8 +73,8 @@ class _SearchPageState extends State<SearchPage> {
                   ),
                 Expanded(
                   child: state.query.isEmpty
-                      ? _buildHotFunds(ctx, state)
-                      : _buildResults(ctx, state),
+                      ? _buildHotFunds(context, state)
+                      : _buildResults(context, state),
                 ),
               ],
             );
@@ -86,40 +86,40 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _buildSearchBar() {
     return BlocBuilder<SearchBloc, SearchState>(
-      builder: (ctx, state) {
+      builder: (context, state) {
         return Container(
           height: 40,
           margin: const EdgeInsets.only(right: 12),
           decoration: BoxDecoration(
-            color: AppTheme.bgCard,
+            color: AppTheme.surfaceCard(context),
             borderRadius: BorderRadius.circular(20),
           ),
           child: TextField(
             controller: _controller,
             focusNode: _focusNode,
             autofocus: true,
-            style: const TextStyle(fontSize: 15, color: AppTheme.textPrimary),
+            style: TextStyle(fontSize: 15, color: AppTheme.textPrimaryOf(context)),
             decoration: InputDecoration(
               hintText: '搜索基金名称或代码',
               hintStyle: TextStyle(
-                  color: AppTheme.textSecondary.withValues(alpha: 0.5),
+                  color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.5),
                   fontSize: 14),
-              prefixIcon: const Icon(Icons.search,
-                  color: AppTheme.textSecondary, size: 20),
+              prefixIcon: Icon(Icons.search,
+                  color: AppTheme.textSecondaryOf(context), size: 20),
               suffixIcon: state.query.isNotEmpty
                   ? IconButton(
-                      icon: const Icon(Icons.clear,
-                          size: 18, color: AppTheme.textSecondary),
+                      icon: Icon(Icons.clear,
+                          size: 18, color: AppTheme.textSecondaryOf(context)),
                       onPressed: () {
                         _controller.clear();
-                        ctx.read<SearchBloc>().add(const SearchCleared());
+                        context.read<SearchBloc>().add(const SearchCleared());
                       },
                     )
                   : null,
               border: InputBorder.none,
               contentPadding: const EdgeInsets.symmetric(vertical: 10),
             ),
-            onChanged: (v) => ctx.read<SearchBloc>().add(SearchQueryChanged(v)),
+            onChanged: (v) => context.read<SearchBloc>().add(SearchQueryChanged(v)),
             textInputAction: TextInputAction.search,
           ),
         );
@@ -127,48 +127,48 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  Widget _buildHotFunds(BuildContext ctx, SearchState state) {
+  Widget _buildHotFunds(BuildContext context, SearchState state) {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const Text('🔥 热门基金',
+        Text('🔥 热门基金',
             style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: AppTheme.textPrimary)),
+                color: AppTheme.textPrimaryOf(context))),
         const SizedBox(height: 12),
         if (state.hotFunds.isEmpty)
-          const Center(
+          Center(
             child: Padding(
               padding: EdgeInsets.all(32),
               child: Text('正在加载...',
-                  style: TextStyle(color: AppTheme.textSecondary)),
+                  style: TextStyle(color: AppTheme.textSecondaryOf(context))),
             ),
           )
         else
           ...state.hotFunds.map(
-              (f) => _FundTile(fund: f, onTap: () => _showFundActions(ctx, f))),
+              (f) => _FundTile(fund: f, onTap: () => _showFundActions(context, f))),
         const SizedBox(height: 24),
         _buildTip(),
       ],
     );
   }
 
-  Widget _buildResults(BuildContext ctx, SearchState state) {
+  Widget _buildResults(BuildContext context, SearchState state) {
     if (state.status == SearchStatus.error) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.error_outline,
-                size: 48, color: AppTheme.textSecondary.withValues(alpha: 0.5)),
+                size: 48, color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.5)),
             const SizedBox(height: 12),
             Text('搜索失败',
                 style: TextStyle(
-                    color: AppTheme.textSecondary.withValues(alpha: 0.6))),
+                    color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.6))),
             TextButton(
               onPressed: () =>
-                  ctx.read<SearchBloc>().add(SearchQueryChanged(state.query)),
+                  context.read<SearchBloc>().add(SearchQueryChanged(state.query)),
               child: const Text('重试'),
             ),
           ],
@@ -181,11 +181,11 @@ class _SearchPageState extends State<SearchPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.search_off,
-                size: 48, color: AppTheme.textSecondary.withValues(alpha: 0.5)),
+                size: 48, color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.5)),
             const SizedBox(height: 12),
             Text('未找到 "${state.query}"',
                 style: TextStyle(
-                    color: AppTheme.textSecondary.withValues(alpha: 0.6))),
+                    color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.6))),
           ],
         ),
       );
@@ -200,10 +200,10 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  void _showFundActions(BuildContext ctx, FundInfo fund) {
+  void _showFundActions(BuildContext context, FundInfo fund) {
     showModalBottomSheet(
-      context: ctx,
-      backgroundColor: AppTheme.bgPrimary,
+      context: context,
+
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -211,7 +211,7 @@ class _SearchPageState extends State<SearchPage> {
       builder: (sheet) => _FundActionsSheet(
         fund: fund,
         onAddHolding: () => _addToHolding(fund),
-        onAddWatchlist: () => _addToWatchlist(ctx, fund),
+        onAddWatchlist: () => _addToWatchlist(context, fund),
       ),
     );
   }
@@ -221,9 +221,9 @@ class _SearchPageState extends State<SearchPage> {
     _showAddHoldingDialog(fund);
   }
 
-  void _addToWatchlist(BuildContext ctx, FundInfo fund) {
-    // pop 前先获取 ScaffoldMessenger，避免 ctx 在 pop 后被 dispose
-    final messenger = ScaffoldMessenger.of(ctx);
+  void _addToWatchlist(BuildContext context, FundInfo fund) {
+    // pop 前先获取 ScaffoldMessenger，避免 context 在 pop 后被 dispose
+    final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
     _homeBloc.add(HomeAddWatchlist(fund.code, fund.name));
     messenger.showSnackBar(
@@ -258,7 +258,7 @@ class _SearchPageState extends State<SearchPage> {
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: AppTheme.bgPrimary,
+
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -279,33 +279,33 @@ class _SearchPageState extends State<SearchPage> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                    color: AppTheme.textSecondary.withValues(alpha: 0.3),
+                    color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.3),
                     borderRadius: BorderRadius.circular(2)),
               ),
             ),
             const SizedBox(height: 20),
             Text('添加 ${fund.name}',
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
-                    color: AppTheme.textPrimary)),
+                    color: AppTheme.textPrimaryOf(context))),
             Text(fund.code,
                 style: TextStyle(
                     fontSize: 13,
-                    color: AppTheme.textSecondary.withValues(alpha: 0.7))),
+                    color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.7))),
             const SizedBox(height: 20),
             TextField(
               controller: amountCtrl,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle(color: AppTheme.textPrimary),
+              style: TextStyle(color: AppTheme.textPrimaryOf(context)),
               decoration: InputDecoration(
                 labelText: '买入金额(元)',
                 hintText: '1000',
                 labelStyle: TextStyle(
-                    color: AppTheme.textSecondary.withValues(alpha: 0.8)),
+                    color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.8)),
                 filled: true,
-                fillColor: AppTheme.bgCard,
+                fillColor: AppTheme.surfaceCard(context),
                 border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide.none),
@@ -316,14 +316,14 @@ class _SearchPageState extends State<SearchPage> {
               controller: navCtrl,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle(color: AppTheme.textPrimary),
+              style: TextStyle(color: AppTheme.textPrimaryOf(context)),
               decoration: InputDecoration(
                 labelText: '买入净值',
                 hintText: defaultNav > 1.0 ? '已获取最新净值' : '请输入买入净值',
                 labelStyle: TextStyle(
-                    color: AppTheme.textSecondary.withValues(alpha: 0.8)),
+                    color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.8)),
                 filled: true,
-                fillColor: AppTheme.bgCard,
+                fillColor: AppTheme.surfaceCard(context),
                 border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide.none),
@@ -414,11 +414,11 @@ class _FundTile extends StatelessWidget {
   const _FundTile({required this.fund, required this.onTap});
 
   @override
-  Widget build(BuildContext ctx) {
+  Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: AppTheme.bgCard,
+        color: AppTheme.surfaceCard(context),
         borderRadius: BorderRadius.circular(10),
       ),
       child: ListTile(
@@ -443,16 +443,16 @@ class _FundTile extends StatelessWidget {
         ),
         title: Text(fund.name,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w500,
-                color: AppTheme.textPrimary)),
+                color: AppTheme.textPrimaryOf(context))),
         subtitle: Text(fund.code,
             style: TextStyle(
                 fontSize: 12,
-                color: AppTheme.textSecondary.withValues(alpha: 0.7))),
-        trailing: const Icon(Icons.chevron_right,
-            color: AppTheme.textSecondary, size: 22),
+                color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.7))),
+        trailing: Icon(Icons.chevron_right,
+            color: AppTheme.textSecondaryOf(context), size: 22),
       ),
     );
   }
@@ -472,7 +472,7 @@ class _FundActionsSheet extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext ctx) {
+  Widget build(BuildContext context) {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -483,7 +483,7 @@ class _FundActionsSheet extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppTheme.bgCard,
+                color: AppTheme.surfaceCard(context),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
@@ -509,22 +509,22 @@ class _FundActionsSheet extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(fund.name,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
-                                color: AppTheme.textPrimary)),
+                                color: AppTheme.textPrimaryOf(context))),
                         Text('${fund.code} · ${fund.type}',
                             style: TextStyle(
                                 fontSize: 13,
-                                color: AppTheme.textSecondary
+                                color: AppTheme.textSecondaryOf(context)
                                     .withValues(alpha: 0.7))),
                       ],
                     ),
                   ),
                   TextButton(
                     onPressed: () {
-                      Navigator.pop(ctx);
-                      ctx.push('/detail/${fund.code}');
+                      Navigator.pop(context);
+                      context.push('/detail/${fund.code}');
                     },
                     child: const Text('详情'),
                   ),
@@ -576,7 +576,7 @@ class _ActionBtn extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext ctx) {
+  Widget build(BuildContext context) {
     return Material(
       color: color.withValues(alpha: 0.1),
       borderRadius: BorderRadius.circular(12),

@@ -35,7 +35,7 @@ class _TradePageState extends State<TradePage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.bgPrimary,
+
       appBar: _buildAppBar(),
       body: _buildBody(),
       floatingActionButton: _buildFAB(context),
@@ -44,14 +44,14 @@ class _TradePageState extends State<TradePage>
 
   AppBar _buildAppBar() {
     return AppBar(
-      backgroundColor: AppTheme.bgPrimary,
+
       elevation: 0,
-      title: const Text('交易记录', style: TextStyle(color: AppTheme.textPrimary)),
-      iconTheme: const IconThemeData(color: AppTheme.textPrimary),
+      title: Text('交易记录', style: TextStyle(color: AppTheme.textPrimaryOf(context))),
+      iconTheme: IconThemeData(color: AppTheme.textPrimaryOf(context)),
       bottom: TabBar(
         controller: _tabController,
         labelColor: AppTheme.primary,
-        unselectedLabelColor: AppTheme.textSecondary,
+        unselectedLabelColor: AppTheme.textSecondaryOf(context),
         indicatorColor: AppTheme.primary,
         tabs: const [
           Tab(text: '全部'),
@@ -117,11 +117,11 @@ class _TradePageState extends State<TradePage>
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(Icons.cloud_off,
-              size: 64, color: AppTheme.textSecondary.withValues(alpha: 0.3)),
+              size: 64, color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.3)),
           const SizedBox(height: 16),
           Text('加载失败',
               style: TextStyle(
-                  color: AppTheme.textSecondary.withValues(alpha: 0.6),
+                  color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.6),
                   fontSize: 16)),
           const SizedBox(height: 4),
           Padding(
@@ -129,7 +129,7 @@ class _TradePageState extends State<TradePage>
             child: Text(
               msg,
               style: TextStyle(
-                  color: AppTheme.textSecondary.withValues(alpha: 0.4),
+                  color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.4),
                   fontSize: 12),
               textAlign: TextAlign.center,
               maxLines: 2,
@@ -155,16 +155,16 @@ class _TradePageState extends State<TradePage>
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(Icons.receipt_long,
-              size: 64, color: AppTheme.textSecondary.withValues(alpha: 0.3)),
+              size: 64, color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.3)),
           const SizedBox(height: 16),
           Text('暂无交易记录',
               style: TextStyle(
-                  color: AppTheme.textSecondary.withValues(alpha: 0.6),
+                  color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.6),
                   fontSize: 16)),
           const SizedBox(height: 8),
           Text('点击右下角添加买入/卖出记录',
               style: TextStyle(
-                  color: AppTheme.textSecondary.withValues(alpha: 0.4),
+                  color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.4),
                   fontSize: 13)),
         ],
       ),
@@ -188,7 +188,7 @@ class _TradePageState extends State<TradePage>
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.bgCard,
+        color: AppTheme.surfaceCard(context),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: typeColor.withValues(alpha: 0.2), width: 1),
       ),
@@ -212,14 +212,14 @@ class _TradePageState extends State<TradePage>
               const SizedBox(width: 8),
               Expanded(
                 child: Text(record.name,
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
-                        color: AppTheme.textPrimary)),
+                        color: AppTheme.textPrimaryOf(context))),
               ),
               IconButton(
-                icon: const Icon(Icons.delete_outline,
-                    size: 20, color: AppTheme.textSecondary),
+                icon: Icon(Icons.delete_outline,
+                    size: 20, color: AppTheme.textSecondaryOf(context)),
                 onPressed: () => _confirmDelete(ctx, record),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
@@ -260,7 +260,7 @@ class _TradePageState extends State<TradePage>
             Text(record.remark!,
                 style: TextStyle(
                     fontSize: 12,
-                    color: AppTheme.textSecondary.withValues(alpha: 0.7))),
+                    color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.7))),
           ],
         ],
       ),
@@ -274,11 +274,11 @@ class _TradePageState extends State<TradePage>
         Text(label,
             style: TextStyle(
                 fontSize: 11,
-                color: AppTheme.textSecondary.withValues(alpha: 0.6))),
+                color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.6))),
         Text(value,
-            style: const TextStyle(
+            style: TextStyle(
                 fontSize: 13,
-                color: AppTheme.textPrimary,
+                color: AppTheme.textPrimaryOf(context),
                 fontWeight: FontWeight.w500)),
       ],
     );
@@ -288,11 +288,11 @@ class _TradePageState extends State<TradePage>
     showDialog(
       context: ctx,
       builder: (dlgCtx) => AlertDialog(
-        backgroundColor: AppTheme.bgCard,
+        backgroundColor: AppTheme.surfaceCard(context),
         title:
-            const Text('删除确认', style: TextStyle(color: AppTheme.textPrimary)),
+            Text('删除确认', style: TextStyle(color: AppTheme.textPrimaryOf(context))),
         content: Text('确定删除 "${record.name}" 的交易记录？',
-            style: const TextStyle(color: AppTheme.textSecondary)),
+            style: TextStyle(color: AppTheme.textSecondaryOf(context))),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dlgCtx), child: const Text('取消')),
@@ -311,7 +311,7 @@ class _TradePageState extends State<TradePage>
   void _showAddDialog(BuildContext ctx) {
     showModalBottomSheet(
       context: ctx,
-      backgroundColor: AppTheme.bgPrimary,
+
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -384,16 +384,16 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                      color: AppTheme.textSecondary.withValues(alpha: 0.3),
+                      color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.3),
                       borderRadius: BorderRadius.circular(2)),
                 ),
               ),
               const SizedBox(height: 20),
-              const Text('新增交易',
+              Text('新增交易',
                   style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
-                      color: AppTheme.textPrimary)),
+                      color: AppTheme.textPrimaryOf(context))),
               const SizedBox(height: 20),
 
               // 交易类型
@@ -411,7 +411,7 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
               // 基金代码
               TextFormField(
                 controller: _codeCtrl,
-                style: const TextStyle(color: AppTheme.textPrimary),
+                style: TextStyle(color: AppTheme.textPrimaryOf(context)),
                 decoration: _inputDeco('基金代码 *', hint: '如 005827'),
                 keyboardType: TextInputType.text,
                 validator: (v) => v == null || v.isEmpty ? '请输入基金代码' : null,
@@ -422,7 +422,7 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
               // 基金名称
               TextFormField(
                 controller: _nameCtrl,
-                style: const TextStyle(color: AppTheme.textPrimary),
+                style: TextStyle(color: AppTheme.textPrimaryOf(context)),
                 decoration: _inputDeco('基金名称 *', hint: '如 易方达蓝筹精选混合'),
                 validator: (v) => v == null || v.isEmpty ? '请输入基金名称' : null,
               ),
@@ -434,7 +434,7 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
                   Expanded(
                     child: TextFormField(
                       controller: _amountCtrl,
-                      style: const TextStyle(color: AppTheme.textPrimary),
+                      style: TextStyle(color: AppTheme.textPrimaryOf(context)),
                       decoration: _inputDeco('金额(元) *', hint: '1000'),
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
@@ -445,7 +445,7 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
                   Expanded(
                     child: TextFormField(
                       controller: _navCtrl,
-                      style: const TextStyle(color: AppTheme.textPrimary),
+                      style: TextStyle(color: AppTheme.textPrimaryOf(context)),
                       decoration: _inputDeco('净值', hint: '2.1540'),
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
@@ -462,7 +462,7 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
               // 手续费
               TextFormField(
                 controller: _feeCtrl,
-                style: const TextStyle(color: AppTheme.textPrimary),
+                style: TextStyle(color: AppTheme.textPrimaryOf(context)),
                 decoration: _inputDeco('手续费(元)', hint: '0'),
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
@@ -472,7 +472,7 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
               // 备注
               TextFormField(
                 controller: _remarkCtrl,
-                style: const TextStyle(color: AppTheme.textPrimary),
+                style: TextStyle(color: AppTheme.textPrimaryOf(context)),
                 decoration: _inputDeco('备注', hint: '可选'),
               ),
               const SizedBox(height: 24),
@@ -511,17 +511,17 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: selected ? color.withValues(alpha: 0.15) : AppTheme.bgCard,
+            color: selected ? color.withValues(alpha: 0.15) : AppTheme.surfaceCard(context),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
-                color: selected ? color : AppTheme.borderColor,
+                color: selected ? color : AppTheme.borderOf(context),
                 width: selected ? 2 : 1),
           ),
           child: Center(
             child: Text(label,
                 style: TextStyle(
                     fontSize: 14,
-                    color: selected ? color : AppTheme.textSecondary,
+                    color: selected ? color : AppTheme.textSecondaryOf(context),
                     fontWeight:
                         selected ? FontWeight.bold : FontWeight.normal)),
           ),
@@ -555,10 +555,10 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
           children: [
             Text(_date,
                 style:
-                    const TextStyle(color: AppTheme.textPrimary, fontSize: 15)),
+                    TextStyle(color: AppTheme.textPrimaryOf(context), fontSize: 15)),
             const Spacer(),
-            const Icon(Icons.calendar_today,
-                size: 18, color: AppTheme.textSecondary),
+            Icon(Icons.calendar_today,
+                size: 18, color: AppTheme.textSecondaryOf(context)),
           ],
         ),
       ),
@@ -605,11 +605,11 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
       labelText: label,
       hintText: hint,
       labelStyle:
-          TextStyle(color: AppTheme.textSecondary.withValues(alpha: 0.8)),
+          TextStyle(color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.8)),
       hintStyle:
-          TextStyle(color: AppTheme.textSecondary.withValues(alpha: 0.4)),
+          TextStyle(color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.4)),
       filled: true,
-      fillColor: AppTheme.bgCard,
+      fillColor: AppTheme.surfaceCard(context),
       border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

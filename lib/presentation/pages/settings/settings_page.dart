@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -34,95 +35,145 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final page = AppTheme.surfacePage(context);
+    final muted = AppTheme.textMutedOf(context);
+    final secondary = AppTheme.textSecondaryOf(context);
+
     return Scaffold(
+      backgroundColor: page,
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
         children: [
           const SizedBox(height: 12),
           _buildSection('通用', [
-            _buildTile(Icons.notifications_outlined, '通知提醒', () {},
-                trailing: const Icon(Icons.chevron_right, size: 18)),
             _buildThemeTile(),
-            _buildTile(Icons.language, '语言', () {},
-                trailing: const Icon(Icons.chevron_right, size: 18)),
           ]),
-          _buildSection('数据', [
-            _buildTile(Icons.sync, '同步数据', () {},
-                trailing: const Icon(Icons.chevron_right, size: 18)),
-            _buildTile(Icons.delete_outline, '清除缓存', () {},
-                trailing: const Icon(Icons.chevron_right, size: 18)),
-            _buildTile(Icons.backup_outlined, '备份与恢复', () {},
-                trailing: const Icon(Icons.chevron_right, size: 18)),
+          _buildSection('账户与数据', [
+            _buildTile(
+              Icons.receipt_long_outlined,
+              '交易记录',
+              () => context.push('/trades'),
+              trailing: const Icon(Icons.chevron_right, size: 18),
+            ),
+            _buildTile(
+              Icons.pie_chart_outline,
+              '收益分析',
+              () => context.push('/analysis'),
+              trailing: const Icon(Icons.chevron_right, size: 18),
+            ),
           ]),
           _buildSection('其他', [
-            _buildTile(Icons.info_outline, '关于', () {},
-                trailing: const Text('v1.0.0',
-                    style: TextStyle(fontSize: 13, color: AppTheme.textMuted))),
-            _buildTile(Icons.help_outline, '帮助与反馈', () {},
-                trailing: const Icon(Icons.chevron_right, size: 18)),
+            _buildTile(
+              Icons.info_outline,
+              '关于基金宝',
+              null,
+              trailing: Text(
+                'v1.0.0',
+                style: TextStyle(fontSize: 13, color: muted),
+              ),
+            ),
+            // 未实现能力：禁用展示，不提供假可点
+            _buildComingSoonTile(Icons.notifications_outlined, '通知提醒'),
+            _buildComingSoonTile(Icons.sync, '同步数据'),
+            _buildComingSoonTile(Icons.delete_outline, '清除缓存'),
+            _buildComingSoonTile(Icons.backup_outlined, '备份与恢复'),
           ]),
-          const SizedBox(height: 40),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
+            child: Text(
+              '空壳功能入口已下线。主题切换与交易/分析为当前可用能力。',
+              style: TextStyle(fontSize: 12, color: secondary, height: 1.5),
+              textAlign: TextAlign.center,
+            ),
+          ),
         ],
       ),
     );
   }
 
   Widget _buildThemeTile() {
+    final brand = AppTheme.brandOf(context);
+    final border = AppTheme.borderOf(context);
+    final primary = AppTheme.textPrimaryOf(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Divider(height: 1),
+          Divider(height: 1, color: border),
           const SizedBox(height: 12),
           Row(
             children: [
-              const Icon(Icons.palette_outlined,
-                  color: AppTheme.primary, size: 22),
-              const SizedBox(width: 16),
-              const Expanded(
-                  child: Text('主题模式', style: TextStyle(fontSize: 16))),
-              SegmentedButton<int>(
-                segments: List.generate(
-                    3,
-                    (i) => ButtonSegment<int>(
-                          value: i,
-                          label: Text(_themeOptions[i],
-                              style: const TextStyle(fontSize: 12)),
-                        )),
-                selected: {_themeIndex},
-                onSelectionChanged: (v) => _setTheme(v.first),
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
+              Icon(Icons.palette_outlined, color: brand, size: 22),
+              const SizedBox(width: 12),
+              Text(
+                '主题模式',
+                style: TextStyle(fontSize: 16, color: primary),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          const Divider(height: 1),
+          // 窄屏（如 540 宽模拟器）横排会溢出：标签与分段器改为上下布局
+          LayoutBuilder(
+            builder: (context, constraints) {
+              return SizedBox(
+                width: constraints.maxWidth,
+                child: SegmentedButton<int>(
+                  segments: List.generate(
+                    3,
+                    (i) => ButtonSegment<int>(
+                      value: i,
+                      label: Text(
+                        _themeOptions[i],
+                        style: const TextStyle(fontSize: 12),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  selected: {_themeIndex},
+                  onSelectionChanged: (v) => _setTheme(v.first),
+                  showSelectedIcon: false,
+                  style: ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: WidgetStateProperty.all(
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          Divider(height: 1, color: border),
         ],
       ),
     );
   }
 
   Widget _buildSection(String title, List<Widget> tiles) {
+    final secondary = AppTheme.textSecondaryOf(context);
+    final card = AppTheme.surfaceCard(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Text(title,
-              style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.textSecondary)),
+          child: Text(
+            title,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: secondary,
+            ),
+          ),
         ),
         Container(
           margin: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
-            borderRadius: BorderRadius.circular(12),
+            color: card,
+            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
           ),
           child: Column(children: tiles),
         ),
@@ -130,14 +181,42 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _buildTile(IconData icon, String label, VoidCallback onTap,
-      {required Widget trailing}) {
+  Widget _buildTile(
+    IconData icon,
+    String label,
+    VoidCallback? onTap, {
+    required Widget trailing,
+  }) {
+    final brand = AppTheme.brandOf(context);
     return ListTile(
-      leading: Icon(icon, color: AppTheme.primary, size: 22),
+      leading: Icon(icon, color: brand, size: 22),
       title: Text(label),
       trailing: trailing,
       onTap: onTap,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+      ),
+    );
+  }
+
+  Widget _buildComingSoonTile(IconData icon, String label) {
+    final disabled = AppTheme.textDisabledOf(context);
+    final muted = AppTheme.textMutedOf(context);
+    return ListTile(
+      leading: Icon(icon, color: disabled, size: 22),
+      title: Text(label, style: TextStyle(color: muted)),
+      trailing: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: AppTheme.borderLightOf(context),
+          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+        ),
+        child: Text(
+          '即将推出',
+          style: TextStyle(fontSize: 11, color: muted),
+        ),
+      ),
+      enabled: false,
     );
   }
 }

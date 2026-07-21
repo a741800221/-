@@ -2,12 +2,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/trading_calendar.dart';
 import '../../../domain/entities/fund_entity.dart';
 import '../../bloc/detail/detail_bloc.dart';
 import '../../bloc/detail/detail_event.dart';
 import '../../bloc/detail/detail_state.dart';
+import '../../bloc/home/home_bloc.dart';
+import '../../bloc/home/home_event.dart';
+import '../../bloc/home/home_state.dart';
+import '../../bloc/holdings/holdings_bloc.dart';
+import '../../bloc/holdings/holdings_state.dart';
 
 class FundDetailPage extends StatefulWidget {
   final String code;
@@ -26,8 +32,14 @@ class _FundDetailPageState extends State<FundDetailPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    // 默认 Tab：业绩（方案 A）
+    _tabController = TabController(length: 3, vsync: this, initialIndex: 0);
     context.read<DetailBloc>().add(DetailLoad(widget.code));
+    // 确保自选状态可用
+    final home = context.read<HomeBloc>();
+    if (home.state.status == HomeStatus.initial) {
+      home.add(HomeInit());
+    }
     _startAutoRefresh();
   }
 
@@ -38,28 +50,92 @@ class _FundDetailPageState extends State<FundDetailPage>
     super.dispose();
   }
 
-  /// 启动自动刷新（仅交易时间，每60秒）
   void _startAutoRefresh() {
     _refreshTimer = Timer.periodic(const Duration(seconds: 60), (_) {
-      if (!mounted) return; // widget 已销毁则跳过
+      if (!mounted) return;
       if (TradingCalendar.isTradingSession()) {
         context.read<DetailBloc>().add(DetailRefresh(widget.code));
       }
     });
   }
 
-  /// 停止自动刷新
   void _stopAutoRefresh() {
     _refreshTimer?.cancel();
     _refreshTimer = null;
   }
 
+  bool _isInWatchlist(HomeState home) {
+    return home.watchlist.any((e) => e.code == widget.code);
+  }
+
+  void _toggleWatchlist(DetailState detail) {
+    final home = context.read<HomeBloc>();
+    final name = detail.accurateData?.name ?? widget.code;
+    if (_isInWatchlist(home.state)) {
+      home.add(HomeRemoveWatchlist(widget.code));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已移出自选'), duration: Duration(seconds: 1)),
+      );
+    } else {
+      home.add(HomeAddWatchlist(widget.code, name));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已加入自选'), duration: Duration(seconds: 1)),
+      );
+    }
+  }
+
+  void _showMoreMenu(DetailState detail) {
+    final name = detail.accurateData?.name ?? widget.code;
+    final elevated = AppTheme.surfaceElevated(context);
+    final brand = AppTheme.brandOf(context);
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: elevated,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppTheme.radiusSheet),
+        ),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            ListTile(
+              leading: Icon(Icons.add_circle_outline, color: brand),
+              title: const Text('添加/修改持仓'),
+              subtitle: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: () {
+                Navigator.pop(ctx);
+                context.push('/search');
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.receipt_long_outlined, color: brand),
+              title: const Text('交易记录'),
+              onTap: () {
+                Navigator.pop(ctx);
+                context.push('/trades?code=${widget.code}');
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final page = AppTheme.surfacePage(context);
+    final elevated = AppTheme.surfaceElevated(context);
+    final brand = AppTheme.brandOf(context);
+    final secondary = AppTheme.textSecondaryOf(context);
+
     return Scaffold(
-      backgroundColor: AppTheme.bgPrimary,
+      backgroundColor: page,
       appBar: AppBar(
-        backgroundColor: AppTheme.bgSecondary,
+        backgroundColor: elevated,
         title: BlocBuilder<DetailBloc, DetailState>(
           buildWhen: (prev, curr) =>
               prev.accurateData?.name != curr.accurateData?.name ||
@@ -73,16 +149,19 @@ class _FundDetailPageState extends State<FundDetailPage>
                   child: Text(
                     name.isNotEmpty ? name : code,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 17),
+                    style: TextStyle(
+                      fontSize: 17,
+                      color: AppTheme.textPrimaryOf(context),
+                    ),
                   ),
                 ),
                 if (name.isNotEmpty) ...[
                   const SizedBox(width: 8),
                   Text(
                     code,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
-                      color: AppTheme.textMuted,
+                      color: AppTheme.textMutedOf(context),
                       fontWeight: FontWeight.normal,
                     ),
                   ),
@@ -92,43 +171,61 @@ class _FundDetailPageState extends State<FundDetailPage>
           },
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.search, size: 22),
-            onPressed: () {},
-          ),
-          IconButton(
-            icon: const Icon(Icons.star_border, size: 22),
-            onPressed: () {},
+          BlocBuilder<HomeBloc, HomeState>(
+            builder: (context, home) {
+              final starred = _isInWatchlist(home);
+              return IconButton(
+                icon: Icon(
+                  starred ? Icons.star : Icons.star_border,
+                  size: 22,
+                  color: starred ? brand : null,
+                ),
+                tooltip: starred ? '移出自选' : '加自选',
+                onPressed: () {
+                  final detail = context.read<DetailBloc>().state;
+                  _toggleWatchlist(detail);
+                },
+              );
+            },
           ),
           IconButton(
             icon: const Icon(Icons.more_horiz, size: 22),
-            onPressed: () {},
+            tooltip: '更多',
+            onPressed: () {
+              final detail = context.read<DetailBloc>().state;
+              _showMoreMenu(detail);
+            },
           ),
         ],
         bottom: TabBar(
           controller: _tabController,
-          labelColor: AppTheme.primary,
-          unselectedLabelColor: AppTheme.textSecondary,
-          indicatorColor: AppTheme.primary,
+          labelColor: brand,
+          unselectedLabelColor: secondary,
+          indicatorColor: brand,
           indicatorWeight: 2.5,
           tabs: const [
-            Tab(text: '关联板块'),
-            Tab(text: '业绩走势'),
-            Tab(text: '我的收益'),
+            Tab(text: '业绩'),
+            Tab(text: '穿透'),
+            Tab(text: '我的'),
           ],
         ),
       ),
       body: BlocBuilder<DetailBloc, DetailState>(
         builder: (context, state) {
           if (state.status == DetailStatus.loading) {
-            return const Center(child: CircularProgressIndicator());
+            return Center(
+              child: CircularProgressIndicator(color: brand),
+            );
           }
           if (state.status == DetailStatus.error) {
             return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text('加载失败: ${state.errorMessage}'),
+                  Text(
+                    '加载失败: ${state.errorMessage}',
+                    style: TextStyle(color: AppTheme.textMutedOf(context)),
+                  ),
                   const SizedBox(height: 16),
                   ElevatedButton(
                     onPressed: () =>
@@ -140,179 +237,167 @@ class _FundDetailPageState extends State<FundDetailPage>
             );
           }
 
-          return RefreshIndicator(
-            onRefresh: () async {
-              context.read<DetailBloc>().add(DetailRefresh(widget.code));
-              await Future.delayed(const Duration(milliseconds: 800));
-            },
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              child: Column(
-                children: [
-                  // 顶部概要区（简洁：仅显示基金名称和当日涨幅）
-                  _buildHeaderSummary(state),
-                  // Tab 内容
-                  SizedBox(
-                    height: MediaQuery.of(context).size.height * 0.75,
-                    child: TabBarView(
-                      controller: _tabController,
-                      children: [
-                        _buildSectorTab(state),
-                        _buildPerformanceTab(state),
-                        _buildMyReturnTab(state),
-                      ],
-                    ),
-                  ),
-                ],
+          // 单滚动体系：顶区固定 + TabBarView 各自滚动
+          return Column(
+            children: [
+              _buildHeaderSummary(state),
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildPerformanceTab(state),
+                    _buildSectorTab(state),
+                    _buildMyReturnTab(state),
+                  ],
+                ),
               ),
-            ),
+            ],
           );
         },
       ),
     );
   }
 
-  // 顶部概要区（今日预估涨跌 + 昨日实际涨跌 + 基金名称）
+  // ── 顶区：估算净值 + 涨跌前置 ───────────────────────────────
   Widget _buildHeaderSummary(DetailState state) {
     final data = state.accurateData;
+    final estNav = data?.estimate ?? 0;
+    final estChg = data?.estimateChange;
+    final nav = data?.nav ?? 0;
+    final dayChg = data?.dayChange;
+    final estTime = data?.estimateTime ?? '';
+    final navDate = data?.navDate ?? '';
 
-    // 今日预估涨跌
-    final estChg = data?.estimateChange ?? 0;
-    final estIsUp = estChg >= 0;
-    final estIsFlat = estChg == 0;
-
-    // 昨日实际涨跌
-    final dayChg = data?.dayChange ?? 0;
-    final dayIsUp = dayChg >= 0;
-    final dayIsFlat = dayChg == 0;
-
-    Widget chgText(double v, bool up, bool flat, {double size = 22}) {
-      return Text(
-        '${flat ? '' : (up ? '+' : '')}${v.toStringAsFixed(2)}%',
-        style: TextStyle(
-          fontSize: size,
-          fontWeight: size >= 22 ? FontWeight.bold : FontWeight.w600,
-          color: flat
-              ? AppTheme.textSecondary
-              : (up ? AppTheme.upColor : AppTheme.downColor),
-        ),
-      );
-    }
+    final elevated = AppTheme.surfaceElevated(context);
+    final border = AppTheme.borderOf(context);
+    final muted = AppTheme.textMutedOf(context);
+    final primaryText = AppTheme.textPrimaryOf(context);
+    final secondary = AppTheme.textSecondaryOf(context);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: const BoxDecoration(
-        color: AppTheme.bgSecondary,
-        border: Border(
-          bottom: BorderSide(color: AppTheme.borderColor, width: 0.5),
-        ),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      decoration: BoxDecoration(
+        color: elevated,
+        border: Border(bottom: BorderSide(color: border, width: 0.5)),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // 左侧：今日预估 + 昨日实际（纵向排列）
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 今日预估涨跌（大字 + 标签）
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  chgText(estChg, estIsUp, estIsFlat),
-                  const SizedBox(width: 4),
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 3),
-                    child: Text('今日预估',
-                        style:
-                            TextStyle(fontSize: 11, color: AppTheme.textMuted)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 2),
-              // 昨日实际涨跌（小字参考）
-              Row(
-                children: [
-                  const Text('昨日 ',
-                      style:
-                          TextStyle(fontSize: 11, color: AppTheme.textMuted)),
-                  chgText(dayChg, dayIsUp, dayIsFlat, size: 12),
-                ],
-              ),
-            ],
-          ),
-          const Spacer(),
-          // 右侧：基金全称
-          if (data?.name != null)
-            Flexible(
-              child: Text(
-                data!.name,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: AppTheme.textPrimary,
-                ),
-                textAlign: TextAlign.right,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  // ══════════════════════════════════════════════════════════════════════
-  // Tab 1: 关联板块（当日走势 → 行业分布 → 重仓股）
-  // ══════════════════════════════════════════════════════════════════════
-
-  Widget _buildSectorTab(DetailState state) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 当日走势（实时更新）
-          _buildTodayCard(state),
-          const SizedBox(height: 16),
-          // 行业分布
-          _buildIndustryCard(state.industryAllocation),
-          const SizedBox(height: 16),
-          // 重仓股
-          _buildStockHoldingsCard(state),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                estNav > 0
+                    ? AppTheme.formatNetValue(estNav)
+                    : (nav > 0 ? AppTheme.formatNetValue(nav) : '--'),
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                  color: primaryText,
+                  fontFeatures: AppTheme.tabularFigures,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                AppTheme.formatPercent(estChg),
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.changeColorOf(context, estChg),
+                  fontFeatures: AppTheme.tabularFigures,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            [
+              '估算',
+              if (estTime.isNotEmpty) estTime,
+            ].join(' · '),
+            style: TextStyle(fontSize: 11, color: muted),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            [
+              '净值 ${nav > 0 ? AppTheme.formatNetValue(nav) : '--'}',
+              if (dayChg != null) AppTheme.formatPercent(dayChg),
+              if (navDate.isNotEmpty) navDate,
+            ].where((e) => e.isNotEmpty).join(' · '),
+            style: TextStyle(
+              fontSize: 12,
+              color: secondary,
+              fontFeatures: AppTheme.tabularFigures,
+            ),
+          ),
         ],
       ),
     );
   }
 
-  // 当日走势卡片（实时估算净值 + 迷你折线图）
-  Widget _buildTodayCard(DetailState state) {
+  // ═══════════════════════════════════════════════════════════
+  // Tab：穿透（原关联板块）
+  // ═══════════════════════════════════════════════════════════
+
+  Widget _buildSectorTab(DetailState state) {
+    return RefreshIndicator(
+      color: AppTheme.brandOf(context),
+      onRefresh: () async {
+        context.read<DetailBloc>().add(DetailRefresh(widget.code));
+        await Future.delayed(const Duration(milliseconds: 500));
+      },
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildTrendCard(state),
+            const SizedBox(height: 16),
+            _buildIndustryCard(state.industryAllocation),
+            const SizedBox(height: 16),
+            _buildStockHoldingsCard(state),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 历史净值迷你图：命名「近期走势」（非盘中点不做「当日走势」）
+  Widget _buildTrendCard(DetailState state) {
     final d = state.accurateData;
     final estimateChange = d?.estimateChange ?? 0;
     final estimate = d?.estimate ?? 0;
-    final isUp = estimateChange >= 0;
-    final isFlat = estimateChange == 0;
-    // 用 navHistory 最近30条画迷你走势图
     final navHistory = state.navHistory;
+    final card = AppTheme.surfaceCard(context);
+    final muted = AppTheme.textMutedOf(context);
+    final primaryText = AppTheme.textPrimaryOf(context);
+    final signal = AppTheme.changeColorOf(context, estimateChange);
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.bgSecondary,
-        borderRadius: BorderRadius.circular(12),
+        color: card,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Text(
-                '当日走势',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              Text(
+                '近期走势',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: primaryText,
+                ),
               ),
               const Spacer(),
               Text(
                 d?.estimateTime ?? '--',
-                style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                style: TextStyle(fontSize: 12, color: muted),
               ),
             ],
           ),
@@ -321,30 +406,27 @@ class _FundDetailPageState extends State<FundDetailPage>
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                estimate != 0 ? estimate.toStringAsFixed(4) : '--',
-                style: const TextStyle(
+                estimate != 0 ? AppTheme.formatNetValue(estimate) : '--',
+                style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
-                  color: AppTheme.textPrimary,
+                  color: primaryText,
+                  fontFeatures: AppTheme.tabularFigures,
                 ),
               ),
               const SizedBox(width: 12),
               Text(
-                estimateChange != 0
-                    ? '${estimateChange >= 0 ? '+' : ''}${estimateChange.toStringAsFixed(2)}%'
-                    : '--',
+                AppTheme.formatPercent(estimateChange),
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w500,
-                  color: isFlat
-                      ? AppTheme.textSecondary
-                      : (isUp ? AppTheme.upColor : AppTheme.downColor),
+                  color: signal,
+                  fontFeatures: AppTheme.tabularFigures,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          // 迷你走势图（用历史净值）
           if (navHistory.isNotEmpty)
             SizedBox(
               height: 60,
@@ -359,19 +441,12 @@ class _FundDetailPageState extends State<FundDetailPage>
                         return FlSpot(e.key.toDouble(), e.value.netValue);
                       }).toList(),
                       isCurved: true,
-                      color: isFlat
-                          ? AppTheme.textSecondary
-                          : (isUp ? AppTheme.upColor : AppTheme.downColor),
+                      color: signal,
                       barWidth: 1.5,
                       dotData: const FlDotData(show: false),
                       belowBarData: BarAreaData(
                         show: true,
-                        color: (isFlat
-                                ? AppTheme.textSecondary
-                                : (isUp
-                                    ? AppTheme.upColor
-                                    : AppTheme.downColor))
-                            .withValues(alpha: 0.1),
+                        color: signal.withValues(alpha: 0.1),
                       ),
                     ),
                   ],
@@ -379,11 +454,13 @@ class _FundDetailPageState extends State<FundDetailPage>
               ),
             )
           else
-            const SizedBox(
+            SizedBox(
               height: 60,
               child: Center(
-                child: Text('暂无走势数据',
-                    style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                child: Text(
+                  '暂无走势数据',
+                  style: TextStyle(fontSize: 12, color: muted),
+                ),
               ),
             ),
         ],
@@ -392,26 +469,28 @@ class _FundDetailPageState extends State<FundDetailPage>
   }
 
   Widget _buildIndustryCard(List<IndustryAllocation> industries) {
-    if (industries.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    if (industries.isEmpty) return const SizedBox.shrink();
+    final card = AppTheme.surfaceCard(context);
+    final primaryText = AppTheme.textPrimaryOf(context);
+    final secondary = AppTheme.textSecondaryOf(context);
+    final border = AppTheme.borderOf(context);
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.bgSecondary,
-        borderRadius: BorderRadius.circular(12),
+        color: card,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
-            children: [
-              Text(
-                '行业分布',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-              ),
-            ],
+          Text(
+            '行业分布',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: primaryText,
+            ),
           ),
           const SizedBox(height: 12),
           ...industries.map((ind) {
@@ -421,10 +500,7 @@ class _FundDetailPageState extends State<FundDetailPage>
                 children: [
                   Expanded(
                     flex: 2,
-                    child: Text(
-                      ind.name,
-                      style: const TextStyle(fontSize: 13),
-                    ),
+                    child: Text(ind.name, style: const TextStyle(fontSize: 13)),
                   ),
                   Expanded(
                     flex: 3,
@@ -432,7 +508,7 @@ class _FundDetailPageState extends State<FundDetailPage>
                       height: 8,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(4),
-                        color: AppTheme.borderColor,
+                        color: border,
                       ),
                       child: FractionallySizedBox(
                         alignment: Alignment.centerLeft,
@@ -440,7 +516,7 @@ class _FundDetailPageState extends State<FundDetailPage>
                         child: Container(
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(4),
-                            color: _parseColor(ind.color ?? '#1E88E5'),
+                            color: _parseColor(ind.color ?? '#1989FA'),
                           ),
                         ),
                       ),
@@ -451,10 +527,7 @@ class _FundDetailPageState extends State<FundDetailPage>
                     width: 45,
                     child: Text(
                       '${ind.percent.toStringAsFixed(1)}%',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.textSecondary,
-                      ),
+                      style: TextStyle(fontSize: 12, color: secondary),
                       textAlign: TextAlign.right,
                     ),
                   ),
@@ -469,63 +542,64 @@ class _FundDetailPageState extends State<FundDetailPage>
 
   Widget _buildStockHoldingsCard(DetailState state) {
     final holdings = state.stockHoldings;
-    if (holdings.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    if (holdings.isEmpty) return const SizedBox.shrink();
+    final card = AppTheme.surfaceCard(context);
+    final primaryText = AppTheme.textPrimaryOf(context);
+    final muted = AppTheme.textMutedOf(context);
+    final border = AppTheme.borderOf(context);
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.bgSecondary,
-        borderRadius: BorderRadius.circular(12),
+        color: card,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Text(
+              Text(
                 '重仓股',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: primaryText,
+                ),
               ),
               const SizedBox(width: 8),
-              if (holdings.isNotEmpty)
-                Text(
-                  '(${holdings.length})',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppTheme.textMuted,
-                  ),
-                ),
+              Text(
+                '(${holdings.length})',
+                style: TextStyle(fontSize: 13, color: muted),
+              ),
             ],
           ),
           const SizedBox(height: 12),
-          // 表头
-          const Row(
+          Row(
             children: [
               Expanded(
-                  flex: 2,
-                  child: Text('股票',
-                      style:
-                          TextStyle(fontSize: 12, color: AppTheme.textMuted))),
+                flex: 2,
+                child: Text('股票',
+                    style: TextStyle(fontSize: 12, color: muted)),
+              ),
               Expanded(
-                  flex: 1,
-                  child: Text('持仓占比',
-                      style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                      textAlign: TextAlign.right)),
+                flex: 1,
+                child: Text('持仓占比',
+                    style: TextStyle(fontSize: 12, color: muted),
+                    textAlign: TextAlign.right),
+              ),
               Expanded(
-                  flex: 1,
-                  child: Text('涨跌',
-                      style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                      textAlign: TextAlign.right)),
+                flex: 1,
+                child: Text('涨跌',
+                    style: TextStyle(fontSize: 12, color: muted),
+                    textAlign: TextAlign.right),
+              ),
             ],
           ),
           const SizedBox(height: 8),
-          const Divider(height: 1),
-          // 持仓列表
+          Divider(height: 1, color: border),
           ...holdings.take(10).map((stock) {
-            final changePct = stock.changePercent ?? 0;
-            final isUp = changePct >= 0;
+            final changePct = stock.changePercent;
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(
@@ -543,8 +617,7 @@ class _FundDetailPageState extends State<FundDetailPage>
                         ),
                         Text(
                           stock.stockCode,
-                          style: const TextStyle(
-                              fontSize: 11, color: AppTheme.textMuted),
+                          style: TextStyle(fontSize: 11, color: muted),
                         ),
                       ],
                     ),
@@ -560,10 +633,10 @@ class _FundDetailPageState extends State<FundDetailPage>
                   Expanded(
                     flex: 1,
                     child: Text(
-                      '${isUp ? '+' : ''}${changePct.toStringAsFixed(2)}%',
+                      AppTheme.formatPercent(changePct),
                       style: TextStyle(
                         fontSize: 13,
-                        color: isUp ? AppTheme.upColor : AppTheme.downColor,
+                        color: AppTheme.changeColorOf(context, changePct),
                       ),
                       textAlign: TextAlign.right,
                     ),
@@ -577,154 +650,168 @@ class _FundDetailPageState extends State<FundDetailPage>
     );
   }
 
-  // ══════════════════════════════════════════════════════════════════════
-  // Tab 2: 业绩走势（净值图 + 可选期限）
-  // ══════════════════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════
+  // Tab：业绩（默认）
+  // ═══════════════════════════════════════════════════════════
 
   Widget _buildPerformanceTab(DetailState state) {
     final navHistory = state.navHistory;
+    final card = AppTheme.surfaceCard(context);
+    final primaryText = AppTheme.textPrimaryOf(context);
+    final muted = AppTheme.textMutedOf(context);
+    final brand = AppTheme.brandOf(context);
+    final border = AppTheme.borderOf(context);
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 净值图表
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppTheme.bgSecondary,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 标题行：净值走势 + 期限选择
-                Row(
-                  children: [
-                    const Text(
-                      '净值走势',
-                      style:
-                          TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                    ),
-                    const Spacer(),
-                    // 期限选择器（横向可滚动）
-                    Flexible(child: _buildNavPeriodSelector(state)),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                // 时间范围显示
-                if (navHistory.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      _getNavTimeRange(navHistory),
-                      style: const TextStyle(
-                          fontSize: 11, color: AppTheme.textMuted),
-                    ),
+    return RefreshIndicator(
+      color: brand,
+      onRefresh: () async {
+        context.read<DetailBloc>().add(DetailRefresh(widget.code));
+        await Future.delayed(const Duration(milliseconds: 500));
+      },
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: card,
+                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        '净值走势',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: primaryText,
+                        ),
+                      ),
+                      const Spacer(),
+                      Flexible(child: _buildNavPeriodSelector(state)),
+                    ],
                   ),
-                const SizedBox(height: 16),
-                if (navHistory.isEmpty)
-                  const SizedBox(
-                    height: 200,
-                    child: Center(
-                      child: Text('暂无净值数据',
-                          style: TextStyle(color: AppTheme.textMuted)),
-                    ),
-                  )
-                else
-                  SizedBox(
-                    height: 220,
-                    child: LineChart(
-                      LineChartData(
-                        gridData: FlGridData(
-                          show: true,
-                          drawVerticalLine: false,
-                          horizontalInterval: _getNavInterval(navHistory),
-                          getDrawingHorizontalLine: (value) => const FlLine(
-                            color: AppTheme.borderColor,
-                            strokeWidth: 0.5,
-                          ),
-                        ),
-                        titlesData: FlTitlesData(
-                          bottomTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              reservedSize: 30,
-                              interval: ((navHistory.length - 1) / 4)
-                                  .clamp(1, double.infinity),
-                              getTitlesWidget: (value, meta) {
-                                final idx = value.toInt();
-                                if (idx < 0 || idx >= navHistory.length) {
-                                  return const SizedBox.shrink();
-                                }
-                                return Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: Text(
-                                    navHistory[idx].date,
-                                    style: const TextStyle(
-                                      fontSize: 9,
-                                      color: AppTheme.textMuted,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                          leftTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              reservedSize: 45,
-                              getTitlesWidget: (value, meta) {
-                                return Text(
-                                  value.toStringAsFixed(2),
-                                  style: const TextStyle(
-                                    fontSize: 9,
-                                    color: AppTheme.textMuted,
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                          topTitles: const AxisTitles(
-                              sideTitles: SideTitles(showTitles: false)),
-                          rightTitles: const AxisTitles(
-                              sideTitles: SideTitles(showTitles: false)),
-                        ),
-                        borderData: FlBorderData(show: false),
-                        lineBarsData: [
-                          LineChartBarData(
-                            spots: navHistory.asMap().entries.map((e) {
-                              return FlSpot(e.key.toDouble(), e.value.netValue);
-                            }).toList(),
-                            isCurved: true,
-                            color: AppTheme.primary,
-                            barWidth: 2,
-                            dotData: const FlDotData(show: false),
-                            belowBarData: BarAreaData(
-                              show: true,
-                              color: AppTheme.primary.withValues(alpha: 0.1),
-                            ),
-                          ),
-                        ],
+                  const SizedBox(height: 8),
+                  if (navHistory.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        _getNavTimeRange(navHistory),
+                        style: TextStyle(fontSize: 11, color: muted),
                       ),
                     ),
-                  ),
-              ],
+                  const SizedBox(height: 16),
+                  if (navHistory.isEmpty)
+                    SizedBox(
+                      height: 200,
+                      child: Center(
+                        child: Text(
+                          '暂无净值数据',
+                          style: TextStyle(color: muted),
+                        ),
+                      ),
+                    )
+                  else
+                    SizedBox(
+                      height: 220,
+                      child: LineChart(
+                        LineChartData(
+                          gridData: FlGridData(
+                            show: true,
+                            drawVerticalLine: false,
+                            horizontalInterval: _getNavInterval(navHistory),
+                            getDrawingHorizontalLine: (value) => FlLine(
+                              color: border,
+                              strokeWidth: 0.5,
+                            ),
+                          ),
+                          titlesData: FlTitlesData(
+                            bottomTitles: AxisTitles(
+                              sideTitles: SideTitles(
+                                showTitles: true,
+                                reservedSize: 30,
+                                interval: ((navHistory.length - 1) / 4)
+                                    .clamp(1, double.infinity),
+                                getTitlesWidget: (value, meta) {
+                                  final idx = value.toInt();
+                                  if (idx < 0 || idx >= navHistory.length) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      navHistory[idx].date,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: muted,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            leftTitles: AxisTitles(
+                              sideTitles: SideTitles(
+                                showTitles: true,
+                                reservedSize: 45,
+                                getTitlesWidget: (value, meta) {
+                                  return Text(
+                                    value.toStringAsFixed(2),
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: muted,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            topTitles: const AxisTitles(
+                                sideTitles: SideTitles(showTitles: false)),
+                            rightTitles: const AxisTitles(
+                                sideTitles: SideTitles(showTitles: false)),
+                          ),
+                          borderData: FlBorderData(show: false),
+                          lineBarsData: [
+                            LineChartBarData(
+                              spots: navHistory.asMap().entries.map((e) {
+                                return FlSpot(
+                                    e.key.toDouble(), e.value.netValue);
+                              }).toList(),
+                              isCurved: true,
+                              color: brand,
+                              barWidth: 2,
+                              dotData: const FlDotData(show: false),
+                              belowBarData: BarAreaData(
+                                show: true,
+                                color: brand.withValues(alpha: 0.1),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          // 阶段涨幅（来自 periodReturns）
-          _buildPeriodReturnsCard(state.periodReturns),
-        ],
+            const SizedBox(height: 16),
+            _buildPeriodReturnsCard(state.periodReturns),
+          ],
+        ),
       ),
     );
   }
 
-  // 净值走势期限选择器（横向可滚动）
   Widget _buildNavPeriodSelector(DetailState state) {
     final selected = state.selectedNavPeriod;
     const periods = NavPeriod.values;
+    final brand = AppTheme.brandOf(context);
+    final secondary = AppTheme.textSecondaryOf(context);
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -734,7 +821,7 @@ class _FundDetailPageState extends State<FundDetailPage>
           final isSelected = period == selected;
           return GestureDetector(
             onTap: () {
-              final code = state.accurateData?.code ?? '';
+              final code = state.accurateData?.code ?? widget.code;
               if (code.isNotEmpty) {
                 context
                     .read<DetailBloc>()
@@ -745,14 +832,14 @@ class _FundDetailPageState extends State<FundDetailPage>
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
               margin: const EdgeInsets.only(left: 2),
               decoration: BoxDecoration(
-                color: isSelected ? AppTheme.primary : Colors.transparent,
-                borderRadius: BorderRadius.circular(4),
+                color: isSelected ? brand : Colors.transparent,
+                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
               ),
               child: Text(
                 period.label,
                 style: TextStyle(
                   fontSize: 11,
-                  color: isSelected ? Colors.white : AppTheme.textSecondary,
+                  color: isSelected ? AppTheme.textInverse : secondary,
                   fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                 ),
               ),
@@ -763,22 +850,29 @@ class _FundDetailPageState extends State<FundDetailPage>
     );
   }
 
-  // 阶段涨幅卡片
   Widget _buildPeriodReturnsCard(List<PeriodReturn> periodReturns) {
     if (periodReturns.isEmpty) return const SizedBox.shrink();
+    final card = AppTheme.surfaceCard(context);
+    final page = AppTheme.surfacePage(context);
+    final primaryText = AppTheme.textPrimaryOf(context);
+    final secondary = AppTheme.textSecondaryOf(context);
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.bgSecondary,
-        borderRadius: BorderRadius.circular(12),
+        color: card,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             '业绩表现',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: primaryText,
+            ),
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -786,30 +880,28 @@ class _FundDetailPageState extends State<FundDetailPage>
             runSpacing: 12,
             children: periodReturns.map((period) {
               final rate = period.returnRate;
-              final isUp = rate >= 0;
               return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppTheme.bgPrimary,
-                  borderRadius: BorderRadius.circular(4),
+                  color: page,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       _getPeriodLabel(period),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppTheme.textSecondary,
-                      ),
+                      style: TextStyle(fontSize: 13, color: secondary),
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      '${isUp ? '+' : ''}${rate.toStringAsFixed(2)}%',
+                      AppTheme.formatPercent(rate),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
-                        color: isUp ? AppTheme.upColor : AppTheme.downColor,
+                        color: AppTheme.changeColorOf(context, rate),
+                        fontFeatures: AppTheme.tabularFigures,
                       ),
                     ),
                   ],
@@ -828,64 +920,158 @@ class _FundDetailPageState extends State<FundDetailPage>
     return map[period.period] ?? period.period;
   }
 
-  // ══════════════════════════════════════════════════════════════════════
-  // Tab 3: 我的收益
-  // ══════════════════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════
+  // Tab：我的收益（接 HoldingsBloc）
+  // ═══════════════════════════════════════════════════════════
 
   Widget _buildMyReturnTab(DetailState state) {
-    final data = state.accurateData;
-    // TODO: 接入用户实际持仓数据
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
+    final brand = AppTheme.brandOf(context);
+    final muted = AppTheme.textMutedOf(context);
+    final secondary = AppTheme.textSecondaryOf(context);
+    final card = AppTheme.surfaceCard(context);
+    final primaryText = AppTheme.textPrimaryOf(context);
+
+    return BlocBuilder<HoldingsBloc, HoldingsState>(
+      builder: (context, holdingsState) {
+        HoldingWithProfit? mine;
+        for (final h in holdingsState.holdings) {
+          if (h.code == widget.code) {
+            mine = h;
+            break;
+          }
+        }
+
+        if (mine == null) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: card,
+                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+              ),
+              child: Column(
+                children: [
+                  Icon(Icons.account_balance_wallet_outlined,
+                      size: 48, color: muted),
+                  const SizedBox(height: 12),
+                  Text(
+                    '暂无该基金持仓',
+                    style: TextStyle(fontSize: 14, color: secondary),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '添加持仓后可在此查看市值与收益',
+                    style: TextStyle(fontSize: 13, color: muted),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () => context.push('/search'),
+                    child: const Text('添加持仓'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () {
+                      final detail = context.read<DetailBloc>().state;
+                      final home = context.read<HomeBloc>();
+                      if (!_isInWatchlist(home.state)) {
+                        home.add(HomeAddWatchlist(
+                          widget.code,
+                          detail.accurateData?.name ?? widget.code,
+                        ));
+                      }
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('已加入自选'),
+                          duration: Duration(seconds: 1),
+                        ),
+                      );
+                    },
+                    child: const Text('加自选'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        final h = mine;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Container(
+            width: double.infinity,
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: AppTheme.bgSecondary,
-              borderRadius: BorderRadius.circular(12),
+              color: card,
+              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
             ),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
-                  Icons.account_balance_wallet,
-                  size: 48,
-                  color: AppTheme.textMuted,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  '我的收益基于您的实际买入记录计算',
-                  style: TextStyle(fontSize: 14, color: AppTheme.textSecondary),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  '当前暂无买入记录，无法展示收益',
-                  style: TextStyle(fontSize: 13, color: AppTheme.textMuted),
+                Text(
+                  '我的持仓',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: primaryText,
+                  ),
                 ),
                 const SizedBox(height: 16),
-                if (data != null)
-                  ElevatedButton(
-                    onPressed: () {},
-                    child: Text('去买入 ${data.name}'),
+                _kv('持仓市值', AppTheme.formatMoney(h.marketValue)),
+                _kv(
+                  '今日收益',
+                  AppTheme.formatSignedMoney(h.todayProfit),
+                  valueColor:
+                      AppTheme.changeColorOf(context, h.todayProfit),
+                ),
+                _kv(
+                  '持有收益',
+                  '${AppTheme.formatSignedMoney(h.profit)} (${h.profitRate.contains('%') ? h.profitRate : AppTheme.formatPercent(double.tryParse(h.profitRate))})',
+                  valueColor: AppTheme.changeColorOf(context, h.profit),
+                ),
+                _kv('持有份额', h.shares.toStringAsFixed(2)),
+                _kv('成本净值', AppTheme.formatNetValue(h.buyNetValue)),
+                if (h.buyDate.isNotEmpty) _kv('买入日期', h.buyDate),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () =>
+                        context.push('/trades?code=${widget.code}'),
+                    child: Text('查看交易', style: TextStyle(color: brand)),
                   ),
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          const Text(
-            '收益数据每日收盘后更新',
-            style:
-                TextStyle(fontSize: 12, color: AppTheme.textMuted, height: 1.6),
+        );
+      },
+    );
+  }
+
+  Widget _kv(String k, String v, {Color? valueColor}) {
+    final muted = AppTheme.textMutedOf(context);
+    final primaryText = AppTheme.textPrimaryOf(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          Text(k, style: TextStyle(fontSize: 13, color: muted)),
+          const Spacer(),
+          Text(
+            v,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: valueColor ?? primaryText,
+              fontFeatures: AppTheme.tabularFigures,
+            ),
           ),
         ],
       ),
     );
   }
-
-  // ══════════════════════════════════════════════════════════════════════
-  // 工具方法
-  // ══════════════════════════════════════════════════════════════════════
 
   String _getNavTimeRange(List<NetValueRecord> navHistory) {
     if (navHistory.isEmpty) return '';

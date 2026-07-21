@@ -11,6 +11,7 @@ import '../../bloc/search/search_bloc.dart';
 import '../../widgets/fund_card.dart';
 import '../../widgets/fund_card_skeleton.dart';
 import '../../widgets/fund_search_sheet.dart';
+import '../../widgets/state_views.dart';
 
 /// 自选页面 - 只显示用户关注的基金列表
 class WatchlistPage extends StatefulWidget {
@@ -30,10 +31,10 @@ class _WatchlistPageState extends State<WatchlistPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.bgPrimary,
+
       appBar: AppBar(
         title: const Text('自选'),
-        backgroundColor: AppTheme.bgSecondary,
+
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -65,16 +66,16 @@ class _WatchlistPageState extends State<WatchlistPage> {
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  color: AppTheme.bgSecondary,
+                  color: AppTheme.surfaceElevated(context),
                   child: Row(
                     children: [
-                      const Icon(Icons.access_time,
-                          size: 14, color: AppTheme.textMuted),
+                      Icon(Icons.access_time,
+                          size: 14, color: AppTheme.textMutedOf(context)),
                       const SizedBox(width: 4),
                       Text(
                         '更新于 ${state.lastRefreshTime}',
-                        style: const TextStyle(
-                            fontSize: 12, color: AppTheme.textMuted),
+                        style: TextStyle(
+                            fontSize: 12, color: AppTheme.textMutedOf(context)),
                       ),
                       const Spacer(),
                       if (state.isRefreshing)
@@ -111,86 +112,20 @@ class _WatchlistPageState extends State<WatchlistPage> {
   }
 
   Widget _buildErrorState(String msg) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 96,
-            height: 96,
-            decoration: BoxDecoration(
-              color: AppTheme.textMuted.withValues(alpha: 0.08),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.cloud_off_rounded,
-                size: 48, color: AppTheme.textMuted),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            '加载失败',
-            style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.textSecondary),
-          ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
-            child: Text(
-              msg,
-              style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(height: 20),
-          ElevatedButton.icon(
-            onPressed: () => context.read<HomeBloc>().add(HomeInit()),
-            icon: const Icon(Icons.refresh, size: 18),
-            label: const Text('重试'),
-          ),
-        ],
-      ),
+    return ErrorStateView(
+      message: msg,
+      onRetry: () => context.read<HomeBloc>().add(HomeInit()),
     );
   }
 
   Widget _buildEmptyState(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 96,
-            height: 96,
-            decoration: BoxDecoration(
-              color: AppTheme.primary.withValues(alpha: 0.08),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.star_border_rounded,
-                size: 52, color: AppTheme.primary),
-          ),
-          const SizedBox(height: 20),
-          const Text(
-            '暂无自选基金',
-            style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.textSecondary),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            '点击右下角 + 添加关注的基金',
-            style: TextStyle(fontSize: 14, color: AppTheme.textMuted),
-          ),
-          const SizedBox(height: 24),
-          ElevatedButton.icon(
-            onPressed: () => _showSearchSheet(context),
-            icon: const Icon(Icons.add),
-            label: const Text('添加基金'),
-          ),
-        ],
-      ),
+    return EmptyStateView(
+      icon: Icons.star_border_rounded,
+      title: '暂无自选基金',
+      subtitle: '点击右下角 + 添加关注的基金',
+      primaryLabel: '添加基金',
+      primaryIcon: Icons.add,
+      onPrimary: () => _showSearchSheet(context),
     );
   }
 
@@ -210,7 +145,7 @@ class _WatchlistPageState extends State<WatchlistPage> {
     final changeLabel = _changeColumnLabel(state);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      color: const Color(0xFFFAFAFA),
+      color: AppTheme.surfaceTableHeader(context),
       child: Row(
         children: [
           _buildSortHeader('基金名称', 140, WatchlistSortField.name, state),
@@ -246,7 +181,7 @@ class _WatchlistPageState extends State<WatchlistPage> {
               label,
               style: TextStyle(
                 fontSize: 12,
-                color: isActive ? AppTheme.primary : const Color(0xFF999999),
+                color: isActive ? AppTheme.primary : AppTheme.textMutedOf(context),
                 fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
               ),
             ),
@@ -305,17 +240,11 @@ class _WatchlistPageState extends State<WatchlistPage> {
               title: const Text('添加到持仓'),
               onTap: () {
                 Navigator.pop(ctx);
-                context.push('/trade?code=${item.code}');
+                // 路由仅注册 /trades（复数）；/trade 会 404
+                context.push('/trades?code=${item.code}');
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.notifications_outlined),
-              title: const Text('设置提醒'),
-              onTap: () {
-                Navigator.pop(ctx);
-                context.push('/reminder?code=${item.code}');
-              },
-            ),
+            
             ListTile(
               leading: const Icon(Icons.delete_outline, color: Colors.red),
               title: const Text('删除自选', style: TextStyle(color: Colors.red)),

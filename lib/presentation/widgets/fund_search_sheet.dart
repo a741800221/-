@@ -7,7 +7,7 @@ import '../bloc/search/search_bloc.dart';
 import '../bloc/search/search_event.dart';
 import '../bloc/search/search_state.dart';
 
-/// 共享基金搜索底部弹窗（从 home_page / watchlist_page 提取）
+/// 共享基金搜索底部弹窗（自选页等入口复用；旧 HomePage 已归档）
 class FundSearchSheet extends StatefulWidget {
   const FundSearchSheet({super.key});
 
@@ -41,8 +41,8 @@ class _FundSearchSheetState extends State<FundSearchSheet> {
       maxChildSize: 0.95,
       builder: (context, scrollController) {
         return Container(
-          decoration: const BoxDecoration(
-            color: AppTheme.bgPrimary,
+          decoration: BoxDecoration(
+            color: AppTheme.surfacePage(context),
             borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
           ),
           child: Column(
@@ -82,7 +82,7 @@ class _FundSearchSheetState extends State<FundSearchSheet> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     filled: true,
-                    fillColor: AppTheme.bgSecondary,
+                    fillColor: AppTheme.surfaceElevated(context),
                   ),
                   onChanged: (value) {
                     context.read<SearchBloc>().add(SearchQueryChanged(value));
@@ -101,7 +101,7 @@ class _FundSearchSheetState extends State<FundSearchSheet> {
                       return Center(
                         child: Text(
                           state.query.isEmpty ? '输入关键词搜索基金' : '未找到相关基金',
-                          style: const TextStyle(color: AppTheme.textMuted),
+                          style: TextStyle(color: AppTheme.textMutedOf(context)),
                         ),
                       );
                     }

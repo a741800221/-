@@ -4,6 +4,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../domain/entities/fund_entity.dart';
 import '../../../domain/repositories/fund_repository.dart';
 import '../../../core/di/injection.dart';
+import '../../widgets/state_views.dart';
 
 class NewsPage extends StatefulWidget {
   const NewsPage({super.key});
@@ -99,16 +100,16 @@ class _NewsPageState extends State<NewsPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.bgPrimary,
+
       appBar: AppBar(
         title: const Text('财经资讯'),
-        backgroundColor: AppTheme.bgSecondary,
+
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
           tabAlignment: TabAlignment.start,
           labelColor: AppTheme.primary,
-          unselectedLabelColor: AppTheme.textMuted,
+          unselectedLabelColor: AppTheme.textMutedOf(context),
           indicatorColor: AppTheme.primary,
           labelStyle:
               const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
@@ -136,16 +137,9 @@ class _NewsPageState extends State<NewsPage>
     }
 
     if (news == null || news.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.article_outlined,
-                size: 48, color: AppTheme.textMuted.withValues(alpha: 0.5)),
-            const SizedBox(height: 12),
-            const Text('暂无资讯', style: TextStyle(color: AppTheme.textMuted)),
-          ],
-        ),
+      return const EmptyStateView(
+        icon: Icons.article_outlined,
+        title: '暂无资讯',
       );
     }
 
@@ -160,8 +154,8 @@ class _NewsPageState extends State<NewsPage>
           final isUp = item.title.contains('涨') || item.title.contains('升');
           final isDown = item.title.contains('跌') || item.title.contains('降');
           final tagColor = isUp
-              ? AppTheme.upColor
-              : (isDown ? AppTheme.downColor : AppTheme.textMuted);
+              ? AppTheme.signalUpOf(context)
+              : (isDown ? AppTheme.signalDownOf(context) : AppTheme.textMutedOf(context));
 
           return InkWell(
             onTap: () => _openUrl(item.url),
@@ -169,7 +163,7 @@ class _NewsPageState extends State<NewsPage>
             child: Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: AppTheme.bgSecondary,
+                color: AppTheme.surfaceElevated(context),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Column(
@@ -208,7 +202,7 @@ class _NewsPageState extends State<NewsPage>
                                 item.digest!,
                                 style: TextStyle(
                                     fontSize: 12,
-                                    color: AppTheme.textSecondary
+                                    color: AppTheme.textSecondaryOf(context)
                                         .withValues(alpha: 0.8)),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
@@ -235,12 +229,12 @@ class _NewsPageState extends State<NewsPage>
                       ),
                       const SizedBox(width: 8),
                       Text(item.time,
-                          style: const TextStyle(
-                              fontSize: 11, color: AppTheme.textMuted)),
+                          style: TextStyle(
+                              fontSize: 11, color: AppTheme.textMutedOf(context))),
                       const Spacer(),
                       Icon(Icons.open_in_new,
                           size: 14,
-                          color: AppTheme.textMuted.withValues(alpha: 0.5)),
+                          color: AppTheme.textMutedOf(context).withValues(alpha: 0.5)),
                     ],
                   ),
                 ],
@@ -253,36 +247,9 @@ class _NewsPageState extends State<NewsPage>
   }
 
   Widget _buildErrorView(String category, String msg) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.cloud_off,
-              size: 48, color: AppTheme.textMuted.withValues(alpha: 0.5)),
-          const SizedBox(height: 12),
-          const Text('加载失败',
-              style: TextStyle(color: AppTheme.textMuted, fontSize: 14)),
-          const SizedBox(height: 4),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
-            child: Text(
-              msg,
-              style: TextStyle(
-                  color: AppTheme.textMuted.withValues(alpha: 0.6),
-                  fontSize: 11),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton.icon(
-            onPressed: () => _loadNews(category),
-            icon: const Icon(Icons.refresh, size: 16),
-            label: const Text('重试'),
-          ),
-        ],
-      ),
+    return ErrorStateView(
+      message: msg,
+      onRetry: () => _loadNews(category),
     );
   }
 }
