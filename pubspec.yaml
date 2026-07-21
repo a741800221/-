@@ -62,6 +62,7 @@ flutter:
 
   assets:
     - assets/models/ppocr/
+    - assets/data/
 
   # fonts:
   #   - family: Roboto
