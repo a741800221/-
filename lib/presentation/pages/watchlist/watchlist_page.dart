@@ -8,7 +8,6 @@ import '../../bloc/home/home_bloc.dart';
 import '../../bloc/home/home_event.dart';
 import '../../bloc/home/home_state.dart';
 import '../../bloc/search/search_bloc.dart';
-import '../../widgets/fund_card.dart';
 import '../../widgets/fund_card_skeleton.dart';
 import '../../widgets/fund_search_sheet.dart';
 import '../../widgets/state_views.dart';
@@ -22,6 +21,11 @@ class WatchlistPage extends StatefulWidget {
 }
 
 class _WatchlistPageState extends State<WatchlistPage> {
+  // 表头与数据行共用的列宽，保证纵向对齐
+  static const double _valueColWidth = 72;
+  static const double _changeColWidth = 80;
+  static const double _colGap = 12;
+
   @override
   void initState() {
     super.initState();
@@ -31,20 +35,20 @@ class _WatchlistPageState extends State<WatchlistPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-
       appBar: AppBar(
         title: const Text('自选'),
-
         actions: [
           IconButton(
+            icon: const Icon(Icons.add),
+            tooltip: '添加基金',
+            onPressed: () => _showSearchSheet(context),
+          ),
+          IconButton(
             icon: const Icon(Icons.refresh),
+            tooltip: '刷新',
             onPressed: () => context.read<HomeBloc>().add(HomeRefresh()),
           ),
         ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showSearchSheet(context),
-        child: const Icon(Icons.add),
       ),
       body: BlocBuilder<HomeBloc, HomeState>(
         builder: (context, state) {
@@ -62,40 +66,13 @@ class _WatchlistPageState extends State<WatchlistPage> {
 
           return Column(
             children: [
-              if (state.lastRefreshTime.isNotEmpty)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  color: AppTheme.surfaceElevated(context),
-                  child: Row(
-                    children: [
-                      Icon(Icons.access_time,
-                          size: 14, color: AppTheme.textMutedOf(context)),
-                      const SizedBox(width: 4),
-                      Text(
-                        '更新于 ${state.lastRefreshTime}',
-                        style: TextStyle(
-                            fontSize: 12, color: AppTheme.textMutedOf(context)),
-                      ),
-                      const Spacer(),
-                      if (state.isRefreshing)
-                        const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                    ],
-                  ),
-                ),
-              // 表头
               _buildWatchlistHeader(state),
               Expanded(
                 child: RefreshIndicator(
                   onRefresh: () async =>
                       context.read<HomeBloc>().add(HomeRefresh()),
                   child: ListView.builder(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.only(top: 6, bottom: 12),
                     itemCount: state.sortedWatchlist.length,
                     itemBuilder: (context, index) {
                       return _buildWatchlistItem(
@@ -122,7 +99,7 @@ class _WatchlistPageState extends State<WatchlistPage> {
     return EmptyStateView(
       icon: Icons.star_border_rounded,
       title: '暂无自选基金',
-      subtitle: '点击右下角 + 添加关注的基金',
+      subtitle: '点击右上角 + 添加关注的基金',
       primaryLabel: '添加基金',
       primaryIcon: Icons.add,
       onPrimary: () => _showSearchSheet(context),
@@ -143,23 +120,54 @@ class _WatchlistPageState extends State<WatchlistPage> {
 
   Widget _buildWatchlistHeader(HomeState state) {
     final changeLabel = _changeColumnLabel(state);
+    final muted = AppTheme.textMutedOf(context);
+    final hasMeta = state.lastRefreshTime.isNotEmpty || state.isRefreshing;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       color: AppTheme.surfaceTableHeader(context),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(24, 7, 24, 7),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          _buildSortHeader('基金名称', 140, WatchlistSortField.name, state),
-          Expanded(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+          // 更新时间并入表头右上角，避免单独占一整行
+          if (hasMeta) ...[
+            Row(
               children: [
-                _buildSortHeader(
-                    '估算净值', 80, WatchlistSortField.estimateValue, state),
-                const SizedBox(width: 16),
-                _buildSortHeader(
-                    changeLabel, 72, WatchlistSortField.estimateChange, state),
+                const Spacer(),
+                if (state.lastRefreshTime.isNotEmpty)
+                  Text(
+                    '更新于 ${state.lastRefreshTime}',
+                    style: TextStyle(fontSize: 11, color: muted),
+                  ),
+                if (state.isRefreshing) ...[
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: 11,
+                    height: 11,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.6,
+                      color: muted,
+                    ),
+                  ),
+                ],
               ],
             ),
+            const SizedBox(height: 5),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: _buildSortHeader(
+                    '基金名称', WatchlistSortField.name, state,
+                    alignEnd: false),
+              ),
+              _buildSortHeader(
+                  '估算净值', WatchlistSortField.estimateValue, state,
+                  width: _valueColWidth),
+              const SizedBox(width: _colGap),
+              _buildSortHeader(
+                  changeLabel, WatchlistSortField.estimateChange, state,
+                  width: _changeColWidth),
+            ],
           ),
         ],
       ),
@@ -167,50 +175,151 @@ class _WatchlistPageState extends State<WatchlistPage> {
   }
 
   Widget _buildSortHeader(
-      String label, double width, WatchlistSortField field, HomeState state) {
+    String label,
+    WatchlistSortField field,
+    HomeState state, {
+    double? width,
+    bool alignEnd = true,
+  }) {
     final isActive = state.sortField == field;
-    return GestureDetector(
-      onTap: () => context.read<HomeBloc>().add(HomeChangeWatchlistSort(field)),
-      child: SizedBox(
-        width: width,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                color: isActive ? AppTheme.primary : AppTheme.textMutedOf(context),
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
-              ),
+    final brand = AppTheme.brandOf(context);
+    final row = Row(
+      mainAxisAlignment:
+          alignEnd ? MainAxisAlignment.end : MainAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              color: isActive ? brand : AppTheme.textMutedOf(context),
+              fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
             ),
-            if (isActive)
-              Icon(
-                state.sortAsc ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-                size: 16,
-                color: AppTheme.primary,
-              ),
-          ],
+          ),
         ),
-      ),
+        if (isActive)
+          Icon(
+            state.sortAsc ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+            size: 15,
+            color: brand,
+          ),
+      ],
+    );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => context.read<HomeBloc>().add(HomeChangeWatchlistSort(field)),
+      child: width != null ? SizedBox(width: width, child: row) : row,
     );
   }
 
   Widget _buildWatchlistItem(BuildContext context, WatchlistItem item) {
     final change = double.tryParse(item.estimateChange ?? '');
+    final navValue = double.tryParse(item.estimateValue ?? '');
+    // <=0 / null 一律回退为 '--'（盘前估值未生成时不再显示 0.0000）
+    final displayValue = AppTheme.formatNetValue(navValue);
+    final hasValue = displayValue != '--';
+    final muted = AppTheme.textMutedOf(context);
 
-    return FundCard(
-      name: item.name,
-      code: item.code,
-      value: item.estimateValue,
-      changePercent: change,
-      subtitle: item.estimateTime,
-      sourceLabel: item.dataSource == 'nav' ? '净值' : '估值',
-      isNavSource: item.dataSource == 'nav',
-      onTap: () => context.push('/detail/${item.code}'),
-      onLongPress: () => _showItemOptions(context, item),
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceCard(context),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        border: Border.all(
+          color: AppTheme.borderLightOf(context),
+          width: 0.5,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => context.push('/detail/${item.code}'),
+          onLongPress: () => _showItemOptions(context, item),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Row(
+              children: [
+                // 名称 + 代码/估值时间
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        item.name.isEmpty ? item.code : item.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textPrimaryOf(context),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _codeSubtitle(item),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: muted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: _colGap),
+                // 估算净值
+                SizedBox(
+                  width: _valueColWidth,
+                  child: Text(
+                    displayValue,
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: hasValue
+                          ? AppTheme.changeColorOf(context, change)
+                          : muted,
+                      fontFeatures: AppTheme.tabularFigures,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: _colGap),
+                // 涨跌：有估值走 pill；无估值只显示静音 '--'
+                SizedBox(
+                  width: _changeColWidth,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: hasValue
+                        ? ChangePill(value: change, fontSize: 11.5)
+                        : Text(
+                            '--',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: muted,
+                              fontFeatures: AppTheme.tabularFigures,
+                            ),
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
+  }
+
+  String _codeSubtitle(WatchlistItem item) {
+    final t = item.estimateTime;
+    if (t == null || t.isEmpty) return item.code;
+    final time = AppTheme.formatTime(t);
+    if (time.isEmpty || time == '--') return item.code;
+    return '${item.code} · $time';
   }
 
   void _showItemOptions(BuildContext context, WatchlistItem item) {
@@ -244,7 +353,7 @@ class _WatchlistPageState extends State<WatchlistPage> {
                 context.push('/trades?code=${item.code}');
               },
             ),
-            
+
             ListTile(
               leading: const Icon(Icons.delete_outline, color: Colors.red),
               title: const Text('删除自选', style: TextStyle(color: Colors.red)),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../domain/entities/fund_entity.dart';
+import 'state_views.dart';
 
 /// 基金排行列表组件（复用自旧项目 FundCard）
 class FundRankList extends StatelessWidget {
@@ -17,28 +18,32 @@ class FundRankList extends StatelessWidget {
       itemCount: items.length,
       itemBuilder: (context, idx) {
         final item = items[idx];
-        final isUp = item.dayChange >= 0;
         return InkWell(
           onTap: () => onTap?.call(item.code),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: AppTheme.surfaceElevated(context),
-              border: Border(bottom: BorderSide(color: AppTheme.borderLightOf(context))),
+              border: Border(
+                  bottom: BorderSide(color: AppTheme.borderLightOf(context))),
             ),
             child: Row(
               children: [
                 SizedBox(
-                  width: 32,
+                  width: 30,
                   child: Text(
-                    '#${idx + 1}',
+                    '${idx + 1}',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
-                      color: idx < 3 ? AppTheme.primary : AppTheme.textMutedOf(context),
+                      color: idx < 3
+                          ? AppTheme.brandOf(context)
+                          : AppTheme.textMutedOf(context),
+                      fontFeatures: AppTheme.tabularFigures,
                     ),
                   ),
                 ),
+                const SizedBox(width: 4),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -47,8 +52,10 @@ class FundRankList extends StatelessWidget {
                         item.name,
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w600),
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
+                      const SizedBox(height: 2),
                       Text(
                         '${item.code} · ${item.type}',
                         style: TextStyle(
@@ -57,22 +64,20 @@ class FundRankList extends StatelessWidget {
                     ],
                   ),
                 ),
+                const SizedBox(width: 8),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
                       item.netValue.toStringAsFixed(4),
                       style: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
-                    Text(
-                      '${isUp ? '+' : ''}${item.dayChange.toStringAsFixed(2)}%',
-                      style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: isUp ? AppTheme.upColor : AppTheme.downColor,
+                        fontFeatures: AppTheme.tabularFigures,
                       ),
                     ),
+                    const SizedBox(height: 2),
+                    ChangePill(value: item.dayChange),
                   ],
                 ),
               ],

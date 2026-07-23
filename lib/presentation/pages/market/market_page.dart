@@ -100,6 +100,10 @@ class _MarketPageState extends State<MarketPage> {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
 
+    // 卡宽由屏宽推导：恰好 2 张整卡 + 第 3 张约 35% 露出（外边距 12×2，卡间距 8×2）
+    final screenW = MediaQuery.sizeOf(context).width;
+    final cardW = (screenW - 24 - 16) / 2.35;
+
     return SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
@@ -112,16 +116,9 @@ class _MarketPageState extends State<MarketPage> {
                     style:
                         TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                 const Spacer(),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: const Text('实时',
-                      style: TextStyle(fontSize: 10, color: AppTheme.primary)),
-                ),
+                Text('实时',
+                    style: TextStyle(
+                        fontSize: 11, color: AppTheme.textMutedOf(context))),
               ],
             ),
             const SizedBox(height: 10),
@@ -139,7 +136,7 @@ class _MarketPageState extends State<MarketPage> {
                     onTap: () => _openUrl(
                         'https://quote.eastmoney.com/zs${i.code.substring(2)}.html'),
                     child: Container(
-                      width: 146,
+                      width: cardW,
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 10),
                       decoration: BoxDecoration(
@@ -165,7 +162,8 @@ class _MarketPageState extends State<MarketPage> {
                                   style: TextStyle(
                                       fontSize: 17,
                                       fontWeight: FontWeight.bold,
-                                      color: color),
+                                      color: color,
+                                      fontFeatures: AppTheme.tabularFigures),
                                 ),
                                 const SizedBox(width: 4),
                                 Padding(
@@ -175,7 +173,8 @@ class _MarketPageState extends State<MarketPage> {
                                     style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w600,
-                                        color: color),
+                                        color: color,
+                                        fontFeatures: AppTheme.tabularFigures),
                                   ),
                                 ),
                               ],
@@ -242,26 +241,38 @@ class _MarketPageState extends State<MarketPage> {
                           Text(
                             s.price.toStringAsFixed(2),
                             style: TextStyle(
-                                fontSize: 12, color: AppTheme.textSecondaryOf(context)),
+                                fontSize: 12,
+                                color: AppTheme.textSecondaryOf(context),
+                                fontFeatures: AppTheme.tabularFigures),
                           ),
-                          Row(
-                            children: [
-                              Icon(
-                                isUp
-                                    ? Icons.arrow_drop_up
-                                    : Icons.arrow_drop_down,
-                                size: 16,
-                                color: color,
-                              ),
-                              Text(
-                                '${s.changePercent.toStringAsFixed(2)}%',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: color),
-                              ),
-                            ],
-                          ),
+                          if (s.changePercent == 0)
+                            Text(
+                              '--',
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.textMutedOf(context)),
+                            )
+                          else
+                            Row(
+                              children: [
+                                Icon(
+                                  isUp
+                                      ? Icons.arrow_drop_up
+                                      : Icons.arrow_drop_down,
+                                  size: 16,
+                                  color: color,
+                                ),
+                                Text(
+                                  '${s.changePercent.toStringAsFixed(2)}%',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: color,
+                                      fontFeatures: AppTheme.tabularFigures),
+                                ),
+                              ],
+                            ),
                         ],
                       ),
                     ),
@@ -278,7 +289,6 @@ class _MarketPageState extends State<MarketPage> {
   // ────────────────────── 3. 涨幅榜/跌幅榜 Tab + 排行列表 ──────────────────────
   // ────────────────────── 3a. 涨幅榜/跌幅榜 Tab 栏 ──────────────────────
   Widget _buildRankHeader(MarketState state) {
-    final isGainers = state.tabIndex == 0;
     final label = _dayChangeLabel;
 
     return SliverToBoxAdapter(
@@ -293,79 +303,17 @@ class _MarketPageState extends State<MarketPage> {
                     style: const TextStyle(
                         fontSize: 15, fontWeight: FontWeight.w600)),
                 const Spacer(),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: const Text('Top20',
-                      style: TextStyle(fontSize: 10, color: AppTheme.primary)),
-                ),
+                Text('Top20',
+                    style: TextStyle(
+                        fontSize: 11, color: AppTheme.textMutedOf(context))),
               ],
             ),
             const SizedBox(height: 10),
-            Container(
-              decoration: BoxDecoration(
-                color: AppTheme.surfaceElevated(context),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () =>
-                          context.read<MarketBloc>().add(MarketChangeTab(0)),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        decoration: BoxDecoration(
-                          color:
-                              isGainers ? AppTheme.upColor : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '涨幅榜',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: isGainers
-                                ? Colors.white
-                                : AppTheme.textSecondaryOf(context),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () =>
-                          context.read<MarketBloc>().add(MarketChangeTab(1)),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        decoration: BoxDecoration(
-                          color: !isGainers
-                              ? AppTheme.downColor
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '跌幅榜',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: !isGainers
-                                ? Colors.white
-                                : AppTheme.textSecondaryOf(context),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            NeutralSegmented(
+              labels: const ['涨幅榜', '跌幅榜'],
+              selectedIndex: state.tabIndex,
+              onChanged: (i) =>
+                  context.read<MarketBloc>().add(MarketChangeTab(i)),
             ),
           ],
         ),
@@ -419,7 +367,7 @@ class _MarketPageState extends State<MarketPage> {
                               horizontal: 12, vertical: 6),
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? AppTheme.primary.withValues(alpha: 0.1)
+                                ? AppTheme.primarySoft
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(6),
                           ),
@@ -431,7 +379,7 @@ class _MarketPageState extends State<MarketPage> {
                                   ? FontWeight.w600
                                   : FontWeight.w400,
                               color: isSelected
-                                  ? AppTheme.primary
+                                  ? AppTheme.brandOf(context)
                                   : AppTheme.textSecondaryOf(context),
                             ),
                           ),
@@ -595,7 +543,9 @@ class _RankItemTile extends StatelessWidget {
                 Text(
                   item.netValue.toStringAsFixed(4),
                   style: const TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w600),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTheme.tabularFigures),
                 ),
                 const SizedBox(height: 2),
                 ChangePill(value: _sortValue),

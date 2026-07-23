@@ -229,8 +229,6 @@ class _HoldingsPageState extends State<HoldingsPage>
     final muted = AppTheme.textMutedOf(context);
     final primaryText = AppTheme.textPrimaryOf(context);
     final border = AppTheme.borderLightOf(context);
-    final brand = AppTheme.brandOf(context);
-    final isDark = AppTheme.isDark(context);
 
     final holdRate = s.totalProfitRate;
     final todayRate = s.totalValue > 0 ? (s.todayProfit / s.totalValue) * 100 : 0.0;
@@ -246,18 +244,8 @@ class _HoldingsPageState extends State<HoldingsPage>
       decoration: BoxDecoration(
         color: elevated,
         border: Border(bottom: BorderSide(color: border, width: 0.5)),
-        gradient: isDark
-            ? null
-            : LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  brand.withValues(alpha: 0.06),
-                  elevated,
-                ],
-              ),
       ),
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -320,38 +308,36 @@ class _HoldingsPageState extends State<HoldingsPage>
   }) {
     final muted = AppTheme.textMutedOf(context);
     final color = AppTheme.changeColorOf(context, value);
-    final bg = AppTheme.changeBgColorOf(context, value);
-    final border = AppTheme.borderLightOf(context);
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        border: Border.all(color: border.withValues(alpha: 0.8), width: 0.5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(fontSize: 11, color: muted)),
-          const SizedBox(height: 4),
-          Text(
-            money,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: color,
-              fontFeatures: AppTheme.tabularFigures,
+    // 扁平指标组:色彩只落在数字与 pill 上,不再整块涂涨跌底色。
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TextStyle(fontSize: 11, color: muted)),
+        const SizedBox(height: 3),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                money,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                  fontFeatures: AppTheme.tabularFigures,
+                ),
+              ),
             ),
-          ),
-          if (rate != null) ...[
-            const SizedBox(height: 6),
-            _changePill(rate),
+            if (rate != null) ...[
+              const SizedBox(width: 6),
+              _changePill(rate),
+            ],
           ],
-        ],
-      ),
+        ),
+      ],
     );
   }
 

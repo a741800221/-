@@ -97,20 +97,74 @@ class _NewsPageState extends State<NewsPage>
     }
   }
 
+  /// 摘要去重：接口摘要常以 `【标题】` 或标题原文起头，重复卡片标题。
+  /// 展示时剥掉这段与标题重复的前缀；剥完为空则返回 null（隐藏摘要行）。
+  static String? _displaySummary(String title, String? digest) {
+    final t = title.trim();
+    var d = (digest ?? '').trim();
+    if (d.isEmpty) return null;
+
+    if (d.startsWith('【')) {
+      final end = d.indexOf('】');
+      if (end != -1 && d.substring(1, end).trim() == t) {
+        d = d.substring(end + 1).trim();
+      }
+    } else if (t.isNotEmpty && d.startsWith(t)) {
+      d = d.substring(t.length).trim();
+    }
+
+    // 去掉剥离后残留的前导分隔符。
+    d = d.replaceFirst(RegExp(r'^[\s：:，,、。]+'), '').trim();
+    return d.isEmpty ? null : d;
+  }
+
+  /// 绝对时间（2026-07-21 08:45:40）→ 相对展示。纯展示，不改数据。
+  static String _relativeTime(String raw) {
+    final dt = DateTime.tryParse(raw);
+    if (dt == null) return raw;
+
+    final now = DateTime.now();
+    final diff = now.difference(dt);
+    if (diff.inMinutes < 1) return '刚刚';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}分钟前';
+    if (diff.inHours < 24) return '${diff.inHours}小时前';
+
+    final today = DateTime(now.year, now.month, now.day);
+    final that = DateTime(dt.year, dt.month, dt.day);
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    if (today.difference(that).inDays == 1) return '昨天 $hh:$mm';
+
+    final mo = dt.month.toString().padLeft(2, '0');
+    final dd = dt.day.toString().padLeft(2, '0');
+    return '$mo-$dd';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final brand = AppTheme.brandOf(context);
     return Scaffold(
-
       appBar: AppBar(
-        title: const Text('财经资讯'),
-
+        toolbarHeight: 48,
+        title: Text(
+          '财经资讯',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: AppTheme.textPrimaryOf(context),
+          ),
+        ),
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
           tabAlignment: TabAlignment.start,
-          labelColor: AppTheme.primary,
+          labelColor: brand,
           unselectedLabelColor: AppTheme.textMutedOf(context),
-          indicatorColor: AppTheme.primary,
+          indicatorColor: brand,
+          indicatorSize: TabBarIndicatorSize.label,
+          indicatorWeight: 2,
+          dividerColor: AppTheme.borderOf(context),
+          labelPadding: const EdgeInsets.symmetric(horizontal: 14),
           labelStyle:
               const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
           unselectedLabelStyle: const TextStyle(fontSize: 14),
@@ -151,90 +205,72 @@ class _NewsPageState extends State<NewsPage>
         separatorBuilder: (_, __) => const SizedBox(height: 8),
         itemBuilder: (context, idx) {
           final item = news[idx];
-          final isUp = item.title.contains('涨') || item.title.contains('升');
-          final isDown = item.title.contains('跌') || item.title.contains('降');
-          final tagColor = isUp
-              ? AppTheme.signalUpOf(context)
-              : (isDown ? AppTheme.signalDownOf(context) : AppTheme.textMutedOf(context));
+          final summary = _displaySummary(item.title, item.digest);
 
           return InkWell(
             onTap: () => _openUrl(item.url),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
             child: Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: AppTheme.surfaceElevated(context),
-                borderRadius: BorderRadius.circular(12),
+                color: AppTheme.surfaceCard(context),
+                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                boxShadow: AppTheme.cardShadow(Theme.of(context).brightness),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 序号标识
-                      Container(
-                        width: 4,
-                        height: 40,
-                        margin: const EdgeInsets.only(right: 10, top: 2),
-                        decoration: BoxDecoration(
-                          color: tagColor.withValues(alpha: 0.6),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.title,
-                              style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  height: 1.4),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            if (item.digest != null &&
-                                item.digest!.isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                item.digest!,
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    color: AppTheme.textSecondaryOf(context)
-                                        .withValues(alpha: 0.8)),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
+                  Text(
+                    item.title,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      height: 1.3,
+                      color: AppTheme.textPrimaryOf(context),
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 8),
+                  if (summary != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      summary,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: AppTheme.textSecondaryOf(context),
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                  const SizedBox(height: 10),
                   Row(
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: AppTheme.primary.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(4),
+                          color: AppTheme.borderLightOf(context),
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusSm),
                         ),
-                        child: Text(item.source,
-                            style: const TextStyle(
-                                fontSize: 10, color: AppTheme.primary)),
+                        child: Text(
+                          item.source,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.textSecondaryOf(context),
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 8),
-                      Text(item.time,
-                          style: TextStyle(
-                              fontSize: 11, color: AppTheme.textMutedOf(context))),
-                      const Spacer(),
-                      Icon(Icons.open_in_new,
-                          size: 14,
-                          color: AppTheme.textMutedOf(context).withValues(alpha: 0.5)),
+                      Text(
+                        _relativeTime(item.time),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.textMutedOf(context),
+                        ),
+                      ),
                     ],
                   ),
                 ],
