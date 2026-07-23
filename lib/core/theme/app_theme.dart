@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 /// 基金宝 Design Tokens — Source: docs/design-system/MASTER.md
 ///
@@ -186,6 +187,11 @@ class AppTheme {
         scrolledUnderElevation: 0,
         centerTitle: true,
         surfaceTintColor: Colors.transparent,
+        systemOverlayStyle: isDarkMode
+            ? SystemUiOverlayStyle.light.copyWith(
+                statusBarColor: Colors.transparent)
+            : SystemUiOverlayStyle.dark.copyWith(
+                statusBarColor: Colors.transparent),
       ),
       cardTheme: CardThemeData(
         color: card,
