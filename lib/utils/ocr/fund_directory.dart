@@ -245,7 +245,9 @@ class FundDirectory {
     if (foreign.any(ts.contains) && !foreign.any(qs.contains)) {
       s -= 0.08;
     }
-    return s.clamp(0.0, 1.0);
+    // 只截负值,不封顶:封顶 1.0 会把「完美匹配+C加分」与「完美匹配的A类」
+    // 压成同分,C 偏好被抹掉,谁排前谁赢(金信/财通 A/C 双胞胎踩过)。
+    return s < 0 ? 0.0 : s;
   }
 
   /// 最长公共子序列长度(名字 ≤ ~20 字,O(n·m) 无压力)。

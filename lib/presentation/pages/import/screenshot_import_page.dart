@@ -804,7 +804,7 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
                                           : FontWeight.w400,
                                       color: AppTheme.textPrimaryOf(ctx))),
                               subtitle: Text(
-                                  '${c.code} · ${c.type.isEmpty ? '基金' : c.type} · 相似 ${(c.score * 100).toStringAsFixed(0)}%',
+                                  '${c.code} · ${c.type.isEmpty ? '基金' : c.type} · 相似 ${(c.score.clamp(0.0, 1.0) * 100).toStringAsFixed(0)}%',
                                   style: TextStyle(
                                       fontSize: 11,
                                       color: AppTheme.textMutedOf(ctx),

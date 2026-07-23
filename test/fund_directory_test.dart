@@ -37,6 +37,13 @@ void main() {
       expect(r, isNotEmpty);
       expect(r.first.code, '016874');
     });
+
+    test('A/C 双胞胎同为满分时 C 加分不得被封顶抹掉(金信/财通回归)', () {
+      // score 曾 clamp(0,1):完美匹配+C加分 与 完美匹配A 同为 1.00,
+      // 目录顺序(A 代码小在前)决定胜负 → 推断成 A 类。
+      expect(dir.match('金信精选成长混合').first.code, '018777');
+      expect(dir.match('财通科技创新混合').first.code, '008984');
+    });
   });
 
   group('FundDirectory.match OCR 变形容错', () {
