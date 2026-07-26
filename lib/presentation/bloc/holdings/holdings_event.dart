@@ -39,6 +39,17 @@ class HoldingsDelete extends HoldingsEvent {
   List<Object?> get props => [code];
 }
 
+/// 识图导入的批量落盘:全部 upsert/删除在一个事件里处理,
+/// 单次读改写 + 单次 enrich——替代逐条 HoldingsAdd 的并发读改写竞态
+/// (曾经导入 8 只会互相覆盖丢单 + O(n²) 网络风暴)。
+class HoldingsBatchImport extends HoldingsEvent {
+  final List<HoldingRecord> upserts;
+  final List<String> deletes;
+  const HoldingsBatchImport(this.upserts, {this.deletes = const []});
+  @override
+  List<Object?> get props => [upserts, deletes];
+}
+
 /// 内部事件：自动刷新定时器 tick
 class HoldingsAutoRefreshTick extends HoldingsEvent {}
 

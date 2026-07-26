@@ -52,52 +52,36 @@ class FundLocalDataSource {
       final p = await prefs;
       final raw = p.getString(_holdingsKey);
       if (raw == null || raw.isEmpty) {
-        return _getDemoHoldings();
+        // 首次使用返回空列表。曾经在这里注入两只演示持仓(¥15,000),
+        // 且 addOrUpdateHolding 读改写会把它们连同真实数据一起落盘——
+        // 用户总资产被幽灵虚高。演示数据永久移除。
+        return [];
       }
       final list = jsonDecode(raw) as List;
-      return list
+      final holdings = list
           .map((item) => HoldingRecord.fromJson(item as Map<String, dynamic>))
           .toList();
+      return _purgeDemoPhantoms(holdings);
     } catch (e) {
       debugPrint('[LocalDS] getHoldings error: $e');
-      return _getDemoHoldings();
+      return [];
     }
   }
 
-  List<HoldingRecord> _getDemoHoldings() {
-    final now = DateTime.now();
-    return [
-      HoldingRecord(
-        code: '012348',
-        name: '天弘恒生科技指数(QDII)C',
-        amount: 5000,
-        shares: 5000 / 0.5432,
-        buyNetValue: 0.5432,
-        buyDate: now
-            .subtract(const Duration(days: 30))
-            .toIso8601String()
-            .split('T')[0],
-        shareClass: 'C',
-        createdAt:
-            now.subtract(const Duration(days: 30)).millisecondsSinceEpoch,
-        holdingDays: 30,
-      ),
-      HoldingRecord(
-        code: '005827',
-        name: '易方达蓝筹精选混合',
-        amount: 10000,
-        shares: 10000 / 2.1540,
-        buyNetValue: 2.1540,
-        buyDate: now
-            .subtract(const Duration(days: 100))
-            .toIso8601String()
-            .split('T')[0],
-        shareClass: 'A',
-        createdAt:
-            now.subtract(const Duration(days: 100)).millisecondsSinceEpoch,
-        holdingDays: 100,
-      ),
-    ];
+  /// 一次性清除历史版本泄漏进真实数据的演示持仓。
+  /// 特征签名 = 演示代码 + 演示合成净值(0.5432/2.1540 为拍脑袋值,
+  /// 真实导入换算出的成本净值不会精确等于它们)。幂等,命中才重写存储。
+  List<HoldingRecord> _purgeDemoPhantoms(List<HoldingRecord> holdings) {
+    bool isPhantom(HoldingRecord h) =>
+        (h.code == '012348' && h.buyNetValue == 0.5432 && h.amount == 5000) ||
+        (h.code == '005827' && h.buyNetValue == 2.1540 && h.amount == 10000);
+    final cleaned = holdings.where((h) => !isPhantom(h)).toList();
+    if (cleaned.length != holdings.length) {
+      debugPrint(
+          '[LocalDS] 清除演示幽灵持仓 ${holdings.length - cleaned.length} 条');
+      saveHoldings(cleaned);
+    }
+    return cleaned;
   }
 
   Future<void> saveHoldings(List<HoldingRecord> holdings) async {
@@ -117,6 +101,25 @@ class FundLocalDataSource {
       holdings[idx] = holding;
     } else {
       holdings.add(holding);
+    }
+    await saveHoldings(holdings);
+  }
+
+  /// 批量落盘:一次读改写,导入 N 只只写一次存储。
+  /// (逐条 addOrUpdateHolding 在并发事件下是非原子的读改写,会互相覆盖丢单。)
+  Future<void> applyHoldingsBatch(
+      List<HoldingRecord> upserts, List<String> deletes) async {
+    final holdings = await getHoldings();
+    for (final code in deletes) {
+      holdings.removeWhere((h) => h.code == code);
+    }
+    for (final record in upserts) {
+      final idx = holdings.indexWhere((h) => h.code == record.code);
+      if (idx >= 0) {
+        holdings[idx] = record;
+      } else {
+        holdings.add(record);
+      }
     }
     await saveHoldings(holdings);
   }

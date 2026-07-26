@@ -10,9 +10,9 @@ import '../../../core/di/injection.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../domain/entities/fund_entity.dart';
 import '../../../domain/repositories/fund_repository.dart';
+import '../../../utils/holding_math.dart';
 import '../../../utils/ocr/fund_directory.dart';
 import '../../../utils/ocr/ocr_import_service.dart';
-import '../../../utils/ocr_service.dart';
 import '../../bloc/holdings/holdings_bloc.dart';
 import '../../bloc/holdings/holdings_event.dart';
 import '../../widgets/state_views.dart';
@@ -213,6 +213,8 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
                     borderRadius: BorderRadius.circular(AppTheme.radiusLg),
                     child: Image.file(File(_imagePath!),
                         fit: BoxFit.contain,
+                        // 预览不需要原始 2048×8192 位图(~67MB 解码),限宽省内存
+                        cacheWidth: 1080,
                         errorBuilder: (_, __, ___) =>
                             const Icon(Icons.broken_image, size: 64)),
                   )
@@ -1106,46 +1108,237 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
       final bloc = context.read<HoldingsBloc>();
       final repo = getIt<FundRepository>();
       final existingHoldings = await repo.getHoldings();
-      final existingMap = {for (var h in existingHoldings) h.code: h};
 
+      // ── 预取当前净值(5 并发一批)。拿不到净值的不导——
+      //    绝不允许 1.0 兜底:那会把市值当份额存,持仓虚高 nav 倍(历史事故)。
+      final codes = <String>{
+        for (final h in toImport) h.code,
+        for (final h in toImport)
+          if (h.operationType == ImportOperationType.convert) h.targetCode,
+      }..removeWhere((c) => c.isEmpty);
+      final navs = <String, double>{};
+      final codeList = codes.toList();
+      for (var i = 0; i < codeList.length; i += 5) {
+        await Future.wait(codeList.skip(i).take(5).map((code) async {
+          try {
+            final d = await repo
+                .fetchFundAccurateData(code)
+                .timeout(const Duration(seconds: 8));
+            if (d.nav > 0) navs[code] = d.nav;
+          } catch (e) {
+            debugPrint('[Import] 净值预取失败 $code: $e');
+          }
+        }));
+      }
+
+      // working = 现有持仓的工作副本,批内多个操作按序组合。
+      final working = {for (var h in existingHoldings) h.code: h};
+      final deletes = <String>{};
+      final skipped = <String>[];
+      final today = DateTime.now().toIso8601String().split('T')[0];
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
       int imported = 0, added = 0, reduced = 0, converted = 0;
 
+      HoldingRecord buildNew({
+        required String code,
+        required String name,
+        required double marketValue,
+        required double nav,
+        double? profitRate,
+        HoldingRecord? keepMetaOf,
+      }) {
+        final m = HoldingMath.fromMarketValue(
+          marketValue: marketValue,
+          nav: nav,
+          holdingProfitRate: profitRate,
+        );
+        return HoldingRecord(
+          code: code,
+          name: name,
+          shareClass: _detectShareClass(code, name),
+          amount: m.cost,
+          buyNetValue: m.buyNav,
+          shares: m.shares,
+          buyDate: keepMetaOf?.buyDate ?? today,
+          holdingDays: keepMetaOf?.holdingDays ?? 0,
+          createdAt: keepMetaOf?.createdAt ?? nowMs,
+        );
+      }
+
       for (final h in toImport) {
-        final netValue = h.netValue ?? 1.0;
-        final shares = h.amount / netValue;
+        final nav = navs[h.code];
+        if (nav == null) {
+          skipped.add(h.fundName ?? h.name);
+          continue;
+        }
+        final name = h.name.isNotEmpty ? h.name : (h.fundName ?? h.code);
+        final existing = working[h.code];
 
         switch (h.operationType) {
           case ImportOperationType.sync:
-            _syncHolding(bloc, h, netValue, shares);
+            // 同步 = 以截图为准整条重置;保留既有 buyDate/createdAt 元信息,
+            // 成本用截图收益率还原,真实收益不丢。
+            final rec = buildNew(
+              code: h.code,
+              name: name,
+              marketValue: h.amount,
+              nav: nav,
+              profitRate: h.holdingProfitRate,
+              keepMetaOf: existing,
+            );
+            working[h.code] = rec;
+            deletes.remove(h.code);
             imported++;
             break;
 
           case ImportOperationType.add:
-            _addHolding(bloc, h, existingMap, netValue, shares);
+            if (existing != null) {
+              final m = HoldingMath.addPosition(
+                oldShares: existing.shares,
+                oldCost: existing.amount,
+                addMarketValue: h.amount,
+                nav: nav,
+              );
+              working[h.code] = HoldingRecord(
+                code: existing.code,
+                name: existing.name,
+                shareClass: existing.shareClass,
+                amount: m.cost,
+                buyNetValue: m.buyNav,
+                shares: m.shares,
+                buyDate: existing.buyDate,
+                holdingDays: existing.holdingDays,
+                createdAt: existing.createdAt,
+              );
+            } else {
+              working[h.code] = buildNew(
+                code: h.code,
+                name: name,
+                marketValue: h.amount,
+                nav: nav,
+              );
+            }
             added++;
             break;
 
           case ImportOperationType.reduce:
-            _reduceHolding(bloc, h, existingMap, netValue, shares);
+            if (existing == null) break;
+            final m = HoldingMath.reducePosition(
+              oldShares: existing.shares,
+              oldCost: existing.amount,
+              oldBuyNav: existing.buyNetValue,
+              reduceMarketValue: h.amount,
+              nav: nav,
+            );
+            if (m.shares <= 0) {
+              working.remove(h.code);
+              deletes.add(h.code);
+            } else {
+              working[h.code] = HoldingRecord(
+                code: existing.code,
+                name: existing.name,
+                shareClass: existing.shareClass,
+                amount: m.cost,
+                buyNetValue: m.buyNav,
+                shares: m.shares,
+                buyDate: existing.buyDate,
+                holdingDays: existing.holdingDays,
+                createdAt: existing.createdAt,
+              );
+            }
             reduced++;
             break;
 
           case ImportOperationType.convert:
-            if (h.targetCode.isNotEmpty) {
-              _convertHolding(bloc, h, existingMap, netValue, shares, repo);
-              converted++;
+            final navT = navs[h.targetCode];
+            if (navT == null) {
+              skipped.add('${h.targetName.isEmpty ? h.targetCode : h.targetName}(转换目标)');
+              break;
             }
+            // 源减仓
+            if (existing != null) {
+              final m = HoldingMath.reducePosition(
+                oldShares: existing.shares,
+                oldCost: existing.amount,
+                oldBuyNav: existing.buyNetValue,
+                reduceMarketValue: h.amount,
+                nav: nav,
+              );
+              if (m.shares <= 0) {
+                working.remove(h.code);
+                deletes.add(h.code);
+              } else {
+                working[h.code] = HoldingRecord(
+                  code: existing.code,
+                  name: existing.name,
+                  shareClass: existing.shareClass,
+                  amount: m.cost,
+                  buyNetValue: m.buyNav,
+                  shares: m.shares,
+                  buyDate: existing.buyDate,
+                  holdingDays: existing.holdingDays,
+                  createdAt: existing.createdAt,
+                );
+              }
+            }
+            // 目标加仓
+            final target = working[h.targetCode];
+            if (target != null) {
+              final m = HoldingMath.addPosition(
+                oldShares: target.shares,
+                oldCost: target.amount,
+                addMarketValue: h.amount,
+                nav: navT,
+              );
+              working[h.targetCode] = HoldingRecord(
+                code: target.code,
+                name: target.name,
+                shareClass: target.shareClass,
+                amount: m.cost,
+                buyNetValue: m.buyNav,
+                shares: m.shares,
+                buyDate: target.buyDate,
+                holdingDays: target.holdingDays,
+                createdAt: target.createdAt,
+              );
+            } else {
+              working[h.targetCode] = buildNew(
+                code: h.targetCode,
+                name: h.targetName.isNotEmpty ? h.targetName : h.targetCode,
+                marketValue: h.amount,
+                nav: navT,
+              );
+              deletes.remove(h.targetCode);
+            }
+            converted++;
             break;
         }
       }
 
-      if (!mounted) return;
+      // 只上送真正变化的记录。
+      final existingMapOrig = {for (var h in existingHoldings) h.code: h};
+      final upserts = working.values
+          .where((r) => !identical(existingMapOrig[r.code], r))
+          .toList();
 
+      if (upserts.isEmpty && deletes.isEmpty) {
+        if (!mounted) return;
+        _showError(skipped.isEmpty
+            ? '没有可导入的变更'
+            : '净值获取失败,未导入:${skipped.take(3).join('、')}${skipped.length > 3 ? ' 等${skipped.length}只' : ''}');
+        setState(() => _step = _ImportStep.preview);
+        return;
+      }
+
+      bloc.add(HoldingsBatchImport(upserts, deletes: deletes.toList()));
+
+      if (!mounted) return;
       String msg = '';
-      if (imported > 0) msg += '新增 $imported ';
+      if (imported > 0) msg += '同步 $imported ';
       if (added > 0) msg += '加仓 $added ';
       if (reduced > 0) msg += '减仓 $reduced ';
       if (converted > 0) msg += '转换 $converted ';
+      if (skipped.isNotEmpty) msg += '· ${skipped.length} 只净值获取失败已跳过';
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1157,132 +1350,6 @@ class _ScreenshotImportPageState extends State<ScreenshotImportPage> {
       if (!mounted) return;
       _showError('导入失败: $e');
       setState(() => _step = _ImportStep.preview);
-    }
-  }
-
-  void _syncHolding(HoldingsBloc bloc, _EnhancedHoldingItem h, double netValue,
-      double shares) {
-    final record = HoldingRecord(
-      code: h.code,
-      name: h.name.isNotEmpty ? h.name : (h.fundName ?? h.code),
-      shareClass: _detectShareClass(h.code, h.name),
-      amount: h.amount,
-      buyNetValue: netValue,
-      shares: shares,
-      buyDate: DateTime.now().toIso8601String().split('T')[0],
-      holdingDays: 0,
-      createdAt: DateTime.now().millisecondsSinceEpoch,
-    );
-    bloc.add(HoldingsAdd(record));
-  }
-
-  void _addHolding(HoldingsBloc bloc, _EnhancedHoldingItem h,
-      Map<String, HoldingRecord> existingMap, double netValue, double shares) {
-    final existing = existingMap[h.code];
-    if (existing != null) {
-      final newAmount = existing.amount + h.amount;
-      final newShares = existing.shares + shares;
-      final avgNav = newShares > 0 ? newAmount / newShares : netValue;
-      final record = HoldingRecord(
-        code: h.code,
-        name: existing.name,
-        shareClass: existing.shareClass,
-        amount: newAmount,
-        buyNetValue: avgNav,
-        shares: newShares,
-        buyDate: existing.buyDate,
-        holdingDays: existing.holdingDays,
-        createdAt: existing.createdAt,
-      );
-      bloc.add(HoldingsAdd(record));
-    } else {
-      _syncHolding(bloc, h, netValue, shares);
-    }
-  }
-
-  void _reduceHolding(HoldingsBloc bloc, _EnhancedHoldingItem h,
-      Map<String, HoldingRecord> existingMap, double netValue, double shares) {
-    final existing = existingMap[h.code];
-    if (existing != null) {
-      final newAmount = existing.amount - h.amount;
-      if (newAmount <= 0) {
-        bloc.add(HoldingsDelete(h.code));
-      } else {
-        final newShares = existing.shares - shares;
-        final record = HoldingRecord(
-          code: h.code,
-          name: existing.name,
-          shareClass: existing.shareClass,
-          amount: newAmount,
-          buyNetValue: existing.buyNetValue,
-          shares: newShares > 0 ? newShares : 0,
-          buyDate: existing.buyDate,
-          holdingDays: existing.holdingDays,
-          createdAt: existing.createdAt,
-        );
-        bloc.add(HoldingsAdd(record));
-      }
-    }
-  }
-
-  Future<void> _convertHolding(
-      HoldingsBloc bloc,
-      _EnhancedHoldingItem h,
-      Map<String, HoldingRecord> existingMap,
-      double netValue,
-      double shares,
-      FundRepository repo) async {
-    // 1. 源基金减仓
-    final sourceExisting = existingMap[h.code];
-    if (sourceExisting != null) {
-      final newAmount = sourceExisting.amount - h.amount;
-      if (newAmount <= 0) {
-        bloc.add(HoldingsDelete(h.code));
-      } else {
-        final newShares = sourceExisting.shares - shares;
-        bloc.add(HoldingsAdd(HoldingRecord(
-          code: h.code,
-          name: sourceExisting.name,
-          shareClass: sourceExisting.shareClass,
-          amount: newAmount,
-          buyNetValue: sourceExisting.buyNetValue,
-          shares: newShares > 0 ? newShares : 0,
-          buyDate: sourceExisting.buyDate,
-          holdingDays: sourceExisting.holdingDays,
-          createdAt: sourceExisting.createdAt,
-        )));
-      }
-    }
-
-    // 2. 目标基金加仓(用同一净值估算)
-    final targetExisting = existingMap[h.targetCode];
-    if (targetExisting != null) {
-      final newAmount = targetExisting.amount + h.amount;
-      final newShares = targetExisting.shares + shares;
-      final avgNav = newShares > 0 ? newAmount / newShares : netValue;
-      bloc.add(HoldingsAdd(HoldingRecord(
-        code: h.targetCode,
-        name: targetExisting.name,
-        shareClass: targetExisting.shareClass,
-        amount: newAmount,
-        buyNetValue: avgNav,
-        shares: newShares,
-        buyDate: targetExisting.buyDate,
-        holdingDays: targetExisting.holdingDays,
-        createdAt: targetExisting.createdAt,
-      )));
-    } else {
-      bloc.add(HoldingsAdd(HoldingRecord(
-        code: h.targetCode,
-        name: h.targetName,
-        shareClass: 'A',
-        amount: h.amount,
-        buyNetValue: netValue,
-        shares: shares,
-        buyDate: DateTime.now().toIso8601String().split('T')[0],
-        holdingDays: 0,
-        createdAt: DateTime.now().millisecondsSinceEpoch,
-      )));
     }
   }
 
@@ -1326,10 +1393,9 @@ class _EnhancedHoldingItem {
   bool needsCodeMatch;
   bool selected;
   bool inferredShare = false;
-  ImportOperationType operationType;
+  ImportOperationType operationType = ImportOperationType.sync;
   String? fundCode;
   String? fundName;
-  double? netValue;
   double? yesterdayProfit;
   double? holdingProfit;
   double? holdingProfitRate;
@@ -1353,7 +1419,6 @@ class _EnhancedHoldingItem {
     this.confidence = 0.5,
     this.needsCodeMatch = false,
     this.selected = false,
-    this.operationType = ImportOperationType.sync,
     this.yesterdayProfit,
     this.holdingProfit,
     this.holdingProfitRate,

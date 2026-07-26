@@ -157,6 +157,11 @@ class FundRepositoryImpl implements FundRepository {
   Future<void> removeHolding(String code) => _local.removeHolding(code);
 
   @override
+  Future<void> applyHoldingsBatch(
+          List<HoldingRecord> upserts, List<String> deletes) =>
+      _local.applyHoldingsBatch(upserts, deletes);
+
+  @override
   Future<List<FundInfo>> getWatchlist() => _local.getWatchlist();
 
   @override

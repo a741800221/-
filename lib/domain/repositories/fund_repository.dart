@@ -85,6 +85,10 @@ abstract class FundRepository {
   Future<void> addOrUpdateHolding(HoldingRecord holding);
   Future<void> removeHolding(String code);
 
+  /// 批量导入:一次事务式读改写,upsert + 删除同批落盘。
+  Future<void> applyHoldingsBatch(
+      List<HoldingRecord> upserts, List<String> deletes);
+
   /// 自选列表
   Future<List<FundInfo>> getWatchlist();
   Future<void> addToWatchlist(String code, {String name = ''});

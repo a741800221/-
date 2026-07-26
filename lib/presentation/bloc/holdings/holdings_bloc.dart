@@ -18,6 +18,7 @@ class HoldingsBloc extends Bloc<HoldingsEvent, HoldingsState> {
     on<HoldingsAdd>(_onAdd);
     on<HoldingsUpdate>(_onUpdate);
     on<HoldingsDelete>(_onDelete);
+    on<HoldingsBatchImport>(_onBatchImport);
     on<HoldingsAutoRefreshTick>(_onAutoRefreshTick);
     on<HoldingsChangeSort>(_onChangeSort);
   }
@@ -170,6 +171,18 @@ class HoldingsBloc extends Bloc<HoldingsEvent, HoldingsState> {
     emit(state.copyWith(holdings: enriched, summary: _calcSummary(enriched)));
   }
 
+  Future<void> _onBatchImport(
+      HoldingsBatchImport event, Emitter<HoldingsState> emit) async {
+    await _repository.applyHoldingsBatch(event.upserts, event.deletes);
+    final records = await _repository.getHoldings();
+    final enriched = await _enrichAll(records);
+    emit(state.copyWith(
+      holdings: enriched,
+      summary: _calcSummary(enriched),
+      lastRefreshTime: DateTime.now(),
+    ));
+  }
+
   /// 并发丰富所有持仓的实时数据（限制并发数防止触发 API 限流）
   Future<List<HoldingWithProfit>> _enrichAll(
       List<HoldingRecord> records) async {
@@ -224,11 +237,21 @@ class HoldingsBloc extends Bloc<HoldingsEvent, HoldingsState> {
     final minute = now.minute;
     final navUpdated = navDate == today;
 
-    // 今日收益
+    // 今日收益:净值已出用真实当日涨幅;交易日开盘后(净值未出)用盘中估算
+    // ——旧逻辑全天用 dayChange(上一确认日涨幅),盘中「今日收益」显示的
+    // 其实是昨天的钱,与行标签「当日估算涨跌」自相矛盾。
     double todayProfit = 0;
-    if (dayChangePct != 0 && dayChangePct.abs() < 20) {
-      final prevNav = currentNav / (1 + dayChangePct / 100);
-      todayProfit = effectiveShares * (currentNav - prevNav);
+    if (navUpdated) {
+      if (dayChangePct != 0 && dayChangePct.abs() < 20) {
+        final prevNav = currentNav / (1 + dayChangePct / 100);
+        todayProfit = effectiveShares * (currentNav - prevNav);
+      }
+    } else if (isTradingDay &&
+        (isTradingTime || hour >= 15) &&
+        estChange != 0 &&
+        estChange.abs() < 20) {
+      // currentNav 此时是昨日确认净值,估算收益 = 份额 × 昨净 × 估算涨幅
+      todayProfit = effectiveShares * currentNav * estChange / 100;
     }
 
     final profit = currentValue - h.amount;
