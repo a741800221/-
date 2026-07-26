@@ -1,5 +1,11 @@
 include: package:flutter_lints/flutter.yaml
 
+analyzer:
+  exclude:
+    # 归档的旧占位页副本(不参与编译),不然 analyze 报 109 个假 error
+    - docs/**
+    - build/**
+
 linter:
   rules:
     prefer_const_constructors: true

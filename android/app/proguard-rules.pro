@@ -16,6 +16,12 @@
     native <methods>;
 }
 
+# ONNX Runtime:JNI 按名字反查 ai.onnxruntime.* 类/字段,R8 改名即运行时崩
+# (release 开着 minify,没有这些 keep 规则时 OCR 一跑就挂——构建期不报错)
+-keep class ai.onnxruntime.** { *; }
+-keep class com.masicai.flutteronnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+
 # Preserve the special static methods that are required in all enumeration classes
 -keepclassmembers enum * {
     public static **[] values();
