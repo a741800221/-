@@ -12,6 +12,7 @@ import '../../../core/di/injection.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../domain/entities/fund_entity.dart';
 import '../../../domain/repositories/fund_repository.dart';
+import '../../widgets/state_views.dart';
 
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key});
@@ -92,7 +93,7 @@ class _SearchPageState extends State<SearchPage> {
           margin: const EdgeInsets.only(right: 12),
           decoration: BoxDecoration(
             color: AppTheme.surfaceCard(context),
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(AppTheme.radiusPill),
           ),
           child: TextField(
             controller: _controller,
@@ -156,38 +157,17 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _buildResults(BuildContext context, SearchState state) {
     if (state.status == SearchStatus.error) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.error_outline,
-                size: 48, color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.5)),
-            const SizedBox(height: 12),
-            Text('搜索失败',
-                style: TextStyle(
-                    color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.6))),
-            TextButton(
-              onPressed: () =>
-                  context.read<SearchBloc>().add(SearchQueryChanged(state.query)),
-              child: const Text('重试'),
-            ),
-          ],
-        ),
+      return ErrorStateView(
+        title: '搜索失败',
+        message: state.errorMessage ?? '请检查网络后重试',
+        onRetry: () =>
+            context.read<SearchBloc>().add(SearchQueryChanged(state.query)),
       );
     }
     if (state.results.isEmpty && state.status == SearchStatus.loaded) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.search_off,
-                size: 48, color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.5)),
-            const SizedBox(height: 12),
-            Text('未找到 "${state.query}"',
-                style: TextStyle(
-                    color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.6))),
-          ],
-        ),
+      return EmptyStateView(
+        icon: Icons.search_off,
+        title: '未找到 "${state.query}"',
       );
     }
     return ListView.builder(
@@ -206,7 +186,7 @@ class _SearchPageState extends State<SearchPage> {
 
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusSheet)),
       ),
       builder: (sheet) => _FundActionsSheet(
         fund: fund,
@@ -261,7 +241,7 @@ class _SearchPageState extends State<SearchPage> {
 
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusSheet)),
       ),
       builder: (sheet) => Padding(
         padding: EdgeInsets.only(
@@ -307,7 +287,7 @@ class _SearchPageState extends State<SearchPage> {
                 filled: true,
                 fillColor: AppTheme.surfaceCard(context),
                 border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                     borderSide: BorderSide.none),
               ),
             ),
@@ -325,7 +305,7 @@ class _SearchPageState extends State<SearchPage> {
                 filled: true,
                 fillColor: AppTheme.surfaceCard(context),
                 border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                     borderSide: BorderSide.none),
               ),
             ),
@@ -366,11 +346,11 @@ class _SearchPageState extends State<SearchPage> {
                   );
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primary,
-                  foregroundColor: Colors.white,
+                  backgroundColor: AppTheme.brandOf(context),
+                  foregroundColor: AppTheme.textInverse,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10)),
+                      borderRadius: BorderRadius.circular(AppTheme.radiusMd)),
                 ),
                 child: const Text('确认添加',
                     style:
@@ -387,17 +367,17 @@ class _SearchPageState extends State<SearchPage> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppTheme.primary.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppTheme.primary.withValues(alpha: 0.15)),
+        color: AppTheme.brandOf(context).withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+        border: Border.all(color: AppTheme.brandOf(context).withValues(alpha: 0.15)),
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.lightbulb_outline, size: 16, color: AppTheme.primary),
-          SizedBox(width: 8),
+          Icon(Icons.lightbulb_outline, size: 16, color: AppTheme.brandOf(context)),
+          const SizedBox(width: 8),
           Expanded(
             child: Text('点击基金可查看详情或添加到持仓',
-                style: TextStyle(fontSize: 12, color: AppTheme.primary)),
+                style: TextStyle(fontSize: 12, color: AppTheme.brandOf(context))),
           ),
         ],
       ),
@@ -419,7 +399,7 @@ class _FundTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         color: AppTheme.surfaceCard(context),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
       ),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -428,16 +408,16 @@ class _FundTile extends StatelessWidget {
           width: 44,
           height: 44,
           decoration: BoxDecoration(
-            color: AppTheme.primary.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(22),
+            color: AppTheme.brandOf(context).withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(AppTheme.radiusPill),
           ),
           child: Center(
             child: Text(
               fund.type.isNotEmpty ? fund.type[0] : '?',
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
-                  color: AppTheme.primary),
+                  color: AppTheme.brandOf(context)),
             ),
           ),
         ),
@@ -492,15 +472,15 @@ class _FundActionsSheet extends StatelessWidget {
                     width: 48,
                     height: 48,
                     decoration: BoxDecoration(
-                      color: AppTheme.primary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(24),
+                      color: AppTheme.brandOf(context).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(AppTheme.radiusPill),
                     ),
                     child: Center(
                       child: Text(fund.name.isNotEmpty ? fund.name[0] : '?',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.bold,
-                              color: AppTheme.primary)),
+                              color: AppTheme.brandOf(context))),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -540,7 +520,7 @@ class _FundActionsSheet extends StatelessWidget {
                   child: _ActionBtn(
                     icon: Icons.pie_chart_outline,
                     label: '加入持仓',
-                    color: AppTheme.primary,
+                    color: AppTheme.brandOf(context),
                     onTap: onAddHolding,
                   ),
                 ),
@@ -549,7 +529,7 @@ class _FundActionsSheet extends StatelessWidget {
                   child: _ActionBtn(
                     icon: Icons.star_outline,
                     label: '加入自选',
-                    color: Colors.orange,
+                    color: AppTheme.brandOf(context),
                     onTap: onAddWatchlist,
                   ),
                 ),

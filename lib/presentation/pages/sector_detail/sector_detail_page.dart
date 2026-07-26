@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../widgets/state_views.dart';
 import '../../../core/di/injection.dart';
 import '../../../domain/entities/fund_entity.dart';
 import '../../../domain/repositories/fund_repository.dart';
@@ -66,39 +67,22 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
       return const Center(child: CircularProgressIndicator());
     }
     if (state.status == SectorDetailStatus.error) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.cloud_off, size: 48, color: AppTheme.textMutedOf(context)),
-            const SizedBox(height: 12),
-            Text(state.errorMessage ?? '加载失败',
-                style: TextStyle(
-                    color: AppTheme.textSecondaryOf(context), fontSize: 14)),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: () =>
-                  context.read<SectorDetailBloc>().add(SectorDetailLoad(
-                        code: state.sectorCode,
-                        name: state.sectorName,
-                        price: state.sectorPrice,
-                        changePercent: state.sectorChangePercent,
-                        change: state.sectorChange,
-                      )),
-              child: const Text('重试'),
-            ),
-          ],
-        ),
+      return ErrorStateView(
+        message: state.errorMessage ?? '请稍后重试',
+        onRetry: () => context.read<SectorDetailBloc>().add(SectorDetailLoad(
+              code: state.sectorCode,
+              name: state.sectorName,
+              price: state.sectorPrice,
+              changePercent: state.sectorChangePercent,
+              change: state.sectorChange,
+            )),
       );
     }
-
-    final isUp = state.sectorChangePercent >= 0;
-    final color = isUp ? AppTheme.upColor : AppTheme.downColor;
 
     return ListView(
       children: [
         // ── 顶部概览卡片 ──
-        _buildHeaderCard(state, color),
+        _buildHeaderCard(state),
         const SizedBox(height: 20),
         // ── 成分股区域（可折叠） ──
         _buildCollapsibleStocksSection(state),
@@ -134,8 +118,8 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Row(
               children: [
-                const Icon(Icons.bar_chart_outlined,
-                    size: 16, color: AppTheme.primary),
+                Icon(Icons.bar_chart_outlined,
+                    size: 16, color: AppTheme.brandOf(context)),
                 const SizedBox(width: 6),
                 const Text('成分股',
                     style:
@@ -145,13 +129,13 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: AppTheme.primary.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(10),
+                    color: AppTheme.brandOf(context).withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                   ),
                   child: Text('${state.stocks.length}',
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 11,
-                          color: AppTheme.primary,
+                          color: AppTheme.brandOf(context),
                           fontWeight: FontWeight.w600)),
                 ),
                 const Spacer(),
@@ -196,7 +180,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: [
-          Icon(icon, size: 16, color: AppTheme.primary),
+          Icon(icon, size: 16, color: AppTheme.brandOf(context)),
           const SizedBox(width: 6),
           Text(title,
               style:
@@ -205,13 +189,13 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(
-              color: AppTheme.primary.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(10),
+              color: AppTheme.brandOf(context).withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
             ),
             child: Text('$count',
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 11,
-                    color: AppTheme.primary,
+                    color: AppTheme.brandOf(context),
                     fontWeight: FontWeight.w600)),
           ),
           if (subtitle != null) ...[
@@ -228,14 +212,15 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
   }
 
   // ── 顶部概览卡片 ──
-  Widget _buildHeaderCard(SectorDetailState state, Color color) {
+  Widget _buildHeaderCard(SectorDetailState state) {
+    final color = AppTheme.changeColorOf(context, state.sectorChangePercent);
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: AppTheme.surfaceElevated(context),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        border: Border.all(color: AppTheme.borderOf(context)),
       ),
       child: Column(
         children: [
@@ -266,7 +251,10 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                     ? state.sectorPrice.toStringAsFixed(2)
                     : '--',
                 style: TextStyle(
-                    fontSize: 32, fontWeight: FontWeight.bold, color: color),
+                    fontSize: 32,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                    fontFeatures: AppTheme.tabularFigures),
               ),
               const SizedBox(width: 12),
               Padding(
@@ -279,12 +267,15 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                       style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
-                          color: color),
+                          color: color,
+                          fontFeatures: AppTheme.tabularFigures),
                     ),
                     Text(
                       '${state.sectorChange >= 0 ? '+' : ''}${state.sectorChange.toStringAsFixed(2)}',
                       style: TextStyle(
-                          fontSize: 12, color: AppTheme.textSecondaryOf(context)),
+                          fontSize: 12,
+                          color: AppTheme.textSecondaryOf(context),
+                          fontFeatures: AppTheme.tabularFigures),
                     ),
                   ],
                 ),
@@ -335,7 +326,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
     if (state.stocks.isEmpty) {
       return [
         Padding(
-          padding: EdgeInsets.all(40),
+          padding: const EdgeInsets.all(40),
           child: Center(
             child: Text('暂无成分股数据',
                 style: TextStyle(fontSize: 13, color: AppTheme.textMutedOf(context))),
@@ -350,8 +341,6 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
     return sorted.asMap().entries.map((entry) {
       final idx = entry.key;
       final stock = entry.value;
-      final isUp = stock.changePercent >= 0;
-      final sColor = isUp ? AppTheme.upColor : AppTheme.downColor;
 
       return Container(
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
@@ -369,7 +358,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: idx < 3 ? AppTheme.primary : AppTheme.textMutedOf(context),
+                    color: idx < 3 ? AppTheme.brandOf(context) : AppTheme.textMutedOf(context),
                   )),
             ),
             Expanded(
@@ -394,22 +383,15 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
               child: Text(stock.price.toStringAsFixed(2),
                   textAlign: TextAlign.right,
                   style: const TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w500)),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: AppTheme.tabularFigures)),
             ),
             Expanded(
               flex: 2,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: sColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  '${stock.changePercent >= 0 ? '+' : ''}${stock.changePercent.toStringAsFixed(2)}%',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w600, color: sColor),
-                ),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: ChangePill(value: stock.changePercent),
               ),
             ),
           ],
@@ -437,7 +419,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
-                color: isActive ? AppTheme.primary : AppTheme.textMutedOf(context),
+                color: isActive ? AppTheme.brandOf(context) : AppTheme.textMutedOf(context),
               ),
             ),
             Icon(
@@ -445,7 +427,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                   ? Icons.arrow_upward
                   : Icons.arrow_downward,
               size: 14,
-              color: isActive ? AppTheme.primary : AppTheme.textMutedOf(context),
+              color: isActive ? AppTheme.brandOf(context) : AppTheme.textMutedOf(context),
             ),
           ],
         ),
@@ -458,10 +440,6 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
     return state.funds.asMap().entries.map((entry) {
       final idx = entry.key;
       final fund = entry.value;
-      final isUp = fund.estimateChange >= 0;
-      final fColor = fund.hasEstimate
-          ? (isUp ? AppTheme.upColor : AppTheme.downColor)
-          : AppTheme.textMutedOf(context);
 
       return InkWell(
         onTap: () => context.push('/detail/${fund.code}'),
@@ -483,7 +461,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: idx < 3 ? AppTheme.primary : AppTheme.textMutedOf(context),
+                      color: idx < 3 ? AppTheme.brandOf(context) : AppTheme.textMutedOf(context),
                     )),
               ),
               // 名称 + 代码 + 类型标签
@@ -530,32 +508,24 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
                     color: fund.netValue > 0
                         ? AppTheme.textPrimaryOf(context)
                         : AppTheme.textMutedOf(context),
+                    fontFeatures: AppTheme.tabularFigures,
                   ),
                 ),
               ),
               // 估算涨跌幅
               Expanded(
                 flex: 2,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color:
-                        fColor.withValues(alpha: fund.hasEstimate ? 0.1 : 0.04),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    fund.hasEstimate
-                        ? '${fund.estimateChange >= 0 ? '+' : ''}${fund.estimateChange.toStringAsFixed(2)}%'
-                        : '暂无',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight:
-                          fund.hasEstimate ? FontWeight.w600 : FontWeight.w400,
-                      color: fColor,
-                    ),
-                  ),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: fund.hasEstimate
+                      ? ChangePill(value: fund.estimateChange)
+                      : Text(
+                          '暂无',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textMutedOf(context),
+                          ),
+                        ),
                 ),
               ),
               // 跳转箭头
@@ -571,49 +541,34 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
 
   // ── 基金类型标签 ──
   Widget _buildTypeTag(String type) {
-    Color bgColor;
-    Color textColor;
     String label;
-
     if (type.contains('指数')) {
-      bgColor = Colors.blue.withValues(alpha: 0.08);
-      textColor = Colors.blue;
       label = '指数';
     } else if (type.contains('混合')) {
-      bgColor = Colors.orange.withValues(alpha: 0.08);
-      textColor = Colors.orange;
       label = '混合';
     } else if (type.contains('QDII') || type.contains('海外')) {
-      bgColor = Colors.purple.withValues(alpha: 0.08);
-      textColor = Colors.purple;
       label = 'QDII';
     } else if (type.contains('债券') || type.contains('债')) {
-      bgColor = Colors.green.withValues(alpha: 0.08);
-      textColor = Colors.green;
       label = '债券';
     } else if (type.contains('股票')) {
-      bgColor = Colors.red.withValues(alpha: 0.08);
-      textColor = Colors.red.shade700;
       label = '股票';
     } else if (type.contains('FOF')) {
-      bgColor = Colors.teal.withValues(alpha: 0.08);
-      textColor = Colors.teal;
       label = 'FOF';
     } else {
-      bgColor = AppTheme.textMutedOf(context).withValues(alpha: 0.08);
-      textColor = AppTheme.textMutedOf(context);
       label = type.length > 4 ? type.substring(0, 4) : type;
     }
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
       decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(3),
+        color: AppTheme.borderLightOf(context),
+        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
       ),
       child: Text(label,
           style: TextStyle(
-              fontSize: 9, color: textColor, fontWeight: FontWeight.w500)),
+              fontSize: 9,
+              color: AppTheme.textSecondaryOf(context),
+              fontWeight: FontWeight.w500)),
     );
   }
 }

@@ -5,6 +5,7 @@ import '../../bloc/trade/trade_event.dart';
 import '../../bloc/trade/trade_state.dart';
 import '../../../domain/entities/fund_entity.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../widgets/state_views.dart';
 
 class TradePage extends StatefulWidget {
   final String? fundCode;
@@ -50,9 +51,9 @@ class _TradePageState extends State<TradePage>
       iconTheme: IconThemeData(color: AppTheme.textPrimaryOf(context)),
       bottom: TabBar(
         controller: _tabController,
-        labelColor: AppTheme.primary,
+        labelColor: AppTheme.brandOf(context),
         unselectedLabelColor: AppTheme.textSecondaryOf(context),
-        indicatorColor: AppTheme.primary,
+        indicatorColor: AppTheme.brandOf(context),
         tabs: const [
           Tab(text: '全部'),
           Tab(text: '买入'),
@@ -105,69 +106,26 @@ class _TradePageState extends State<TradePage>
   Widget _buildFAB(BuildContext context) {
     return FloatingActionButton.extended(
       onPressed: () => _showAddDialog(context),
-      backgroundColor: AppTheme.primary,
-      icon: const Icon(Icons.add, color: Colors.white),
-      label: const Text('新增交易', style: TextStyle(color: Colors.white)),
+      backgroundColor: AppTheme.brandOf(context),
+      icon: const Icon(Icons.add, color: AppTheme.textInverse),
+      label: const Text('新增交易', style: TextStyle(color: AppTheme.textInverse)),
     );
   }
 
   Widget _buildError(String msg) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.cloud_off,
-              size: 64, color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.3)),
-          const SizedBox(height: 16),
-          Text('加载失败',
-              style: TextStyle(
-                  color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.6),
-                  fontSize: 16)),
-          const SizedBox(height: 4),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
-            child: Text(
-              msg,
-              style: TextStyle(
-                  color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.4),
-                  fontSize: 12),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton.icon(
-            onPressed: () => context
-                .read<TradeBloc>()
-                .add(TradeLoadRecords(fundCode: widget.fundCode)),
-            icon: const Icon(Icons.refresh, size: 18),
-            label: const Text('重试'),
-          ),
-        ],
-      ),
+    return ErrorStateView(
+      message: msg,
+      onRetry: () => context
+          .read<TradeBloc>()
+          .add(TradeLoadRecords(fundCode: widget.fundCode)),
     );
   }
 
   Widget _buildEmpty() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.receipt_long,
-              size: 64, color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.3)),
-          const SizedBox(height: 16),
-          Text('暂无交易记录',
-              style: TextStyle(
-                  color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.6),
-                  fontSize: 16)),
-          const SizedBox(height: 8),
-          Text('点击右下角添加买入/卖出记录',
-              style: TextStyle(
-                  color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.4),
-                  fontSize: 13)),
-        ],
-      ),
+    return const EmptyStateView(
+      icon: Icons.receipt_long,
+      title: '暂无交易记录',
+      subtitle: '点击右下角添加买入/卖出记录',
     );
   }
 
@@ -179,9 +137,9 @@ class _TradePageState extends State<TradePage>
       TradeType.autoInvest => '定投',
     };
     final typeColor = switch (record.type) {
-      TradeType.buy => Colors.green,
-      TradeType.sell => Colors.red,
-      _ => AppTheme.primary,
+      TradeType.buy => AppTheme.statusSuccess,
+      TradeType.sell => AppTheme.statusError,
+      _ => AppTheme.brandOf(context),
     };
 
     return Container(
@@ -189,8 +147,8 @@ class _TradePageState extends State<TradePage>
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppTheme.surfaceCard(context),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: typeColor.withValues(alpha: 0.2), width: 1),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        border: Border.all(color: AppTheme.borderOf(context), width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -200,8 +158,8 @@ class _TradePageState extends State<TradePage>
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: typeColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(4),
+                  color: AppTheme.surfacePage(context),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 ),
                 child: Text(typeLabel,
                     style: TextStyle(
@@ -243,16 +201,16 @@ class _TradePageState extends State<TradePage>
                   '净值',
                   record.netValue > 0
                       ? record.netValue.toStringAsFixed(4)
-                      : '-'),
+                      : '--'),
               const SizedBox(width: 16),
               _infoChip(
                   '份额',
                   record.shares.abs() > 0
                       ? record.shares.abs().toStringAsFixed(2)
-                      : '-'),
+                      : '--'),
               const SizedBox(width: 16),
               _infoChip('手续费',
-                  record.fee > 0 ? '¥${record.fee.toStringAsFixed(2)}' : '-'),
+                  record.fee > 0 ? '¥${record.fee.toStringAsFixed(2)}' : '--'),
             ],
           ),
           if (record.remark != null && record.remark!.isNotEmpty) ...[
@@ -279,7 +237,8 @@ class _TradePageState extends State<TradePage>
             style: TextStyle(
                 fontSize: 13,
                 color: AppTheme.textPrimaryOf(context),
-                fontWeight: FontWeight.w500)),
+                fontWeight: FontWeight.w500,
+                fontFeatures: AppTheme.tabularFigures)),
       ],
     );
   }
@@ -301,7 +260,7 @@ class _TradePageState extends State<TradePage>
               Navigator.pop(dlgCtx);
               context.read<TradeBloc>().add(TradeDelete(record.id));
             },
-            child: const Text('删除', style: TextStyle(color: Colors.red)),
+            child: const Text('删除', style: TextStyle(color: AppTheme.statusError)),
           ),
         ],
       ),
@@ -314,7 +273,7 @@ class _TradePageState extends State<TradePage>
 
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusSheet)),
       ),
       builder: (sheetCtx) => _AddTradeSheet(fundCode: widget.fundCode),
     );
@@ -397,14 +356,20 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
               const SizedBox(height: 20),
 
               // 交易类型
-              Row(
-                children: [
-                  _typeBtn('买入', TradeType.buy, Colors.green),
-                  const SizedBox(width: 12),
-                  _typeBtn('卖出', TradeType.sell, Colors.red),
-                  const SizedBox(width: 12),
-                  _typeBtn('定投', TradeType.autoInvest, AppTheme.primary),
-                ],
+              NeutralSegmented(
+                labels: const ['买入', '卖出', '定投'],
+                selectedIndex: switch (_type) {
+                  TradeType.sell => 1,
+                  TradeType.autoInvest => 2,
+                  _ => 0,
+                },
+                onChanged: (i) => setState(() {
+                  _type = switch (i) {
+                    1 => TradeType.sell,
+                    2 => TradeType.autoInvest,
+                    _ => TradeType.buy,
+                  };
+                }),
               ),
               const SizedBox(height: 16),
 
@@ -483,12 +448,11 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
                 child: ElevatedButton(
                   onPressed: _submit,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor:
-                        _type == TradeType.sell ? Colors.red : AppTheme.primary,
-                    foregroundColor: Colors.white,
+                    backgroundColor: AppTheme.brandOf(context),
+                    foregroundColor: AppTheme.textInverse,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
+                        borderRadius: BorderRadius.circular(AppTheme.radiusMd)),
                   ),
                   child: const Text('保存',
                       style:
@@ -503,33 +467,6 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
     );
   }
 
-  Widget _typeBtn(String label, TradeType type, Color color) {
-    final selected = _type == type;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => _type = type),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: selected ? color.withValues(alpha: 0.15) : AppTheme.surfaceCard(context),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-                color: selected ? color : AppTheme.borderOf(context),
-                width: selected ? 2 : 1),
-          ),
-          child: Center(
-            child: Text(label,
-                style: TextStyle(
-                    fontSize: 14,
-                    color: selected ? color : AppTheme.textSecondaryOf(context),
-                    fontWeight:
-                        selected ? FontWeight.bold : FontWeight.normal)),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _dateField() {
     return GestureDetector(
       onTap: () async {
@@ -538,12 +475,6 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
           initialDate: DateTime.now(),
           firstDate: DateTime(2020),
           lastDate: DateTime.now(),
-          builder: (_, child) => Theme(
-            data: Theme.of(context).copyWith(
-                colorScheme:
-                    const ColorScheme.light(primary: AppTheme.primary)),
-            child: child!,
-          ),
         );
         if (picked != null) {
           setState(() => _date = picked.toIso8601String().split('T')[0]);
@@ -611,7 +542,7 @@ class _AddTradeSheetState extends State<_AddTradeSheet> {
       filled: true,
       fillColor: AppTheme.surfaceCard(context),
       border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd), borderSide: BorderSide.none),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     );
   }

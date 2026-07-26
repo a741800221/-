@@ -43,7 +43,7 @@ class _FundSearchSheetState extends State<FundSearchSheet> {
         return Container(
           decoration: BoxDecoration(
             color: AppTheme.surfacePage(context),
-            borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusSheet)),
           ),
           child: Column(
             children: [
@@ -53,8 +53,8 @@ class _FundSearchSheetState extends State<FundSearchSheet> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.grey[300],
-                  borderRadius: BorderRadius.circular(2),
+                  color: AppTheme.borderOf(context),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 ),
               ),
               // 搜索框
@@ -79,7 +79,7 @@ class _FundSearchSheetState extends State<FundSearchSheet> {
                           )
                         : null,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(AppTheme.radiusLg),
                     ),
                     filled: true,
                     fillColor: AppTheme.surfaceElevated(context),
@@ -116,11 +116,11 @@ class _FundSearchSheetState extends State<FundSearchSheet> {
                           leading: CircleAvatar(
                             radius: 16,
                             backgroundColor:
-                                AppTheme.primary.withValues(alpha: 0.1),
+                                AppTheme.brandOf(context).withValues(alpha: 0.1),
                             child: Text(
                               fund.code.substring(0, 1),
-                              style: const TextStyle(
-                                  fontSize: 12, color: AppTheme.primary),
+                              style: TextStyle(
+                                  fontSize: 12, color: AppTheme.brandOf(context)),
                             ),
                           ),
                           title: Text(
@@ -132,8 +132,8 @@ class _FundSearchSheetState extends State<FundSearchSheet> {
                             '${fund.code} · ${fund.type}',
                             style: const TextStyle(fontSize: 12),
                           ),
-                          trailing: const Icon(Icons.add_circle_outline,
-                              color: AppTheme.primary),
+                          trailing: Icon(Icons.add_circle_outline,
+                              color: AppTheme.brandOf(context)),
                           onTap: () {
                             context
                                 .read<HomeBloc>()

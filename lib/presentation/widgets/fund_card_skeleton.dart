@@ -16,8 +16,8 @@ class FundCardSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Shimmer.fromColors(
-      baseColor: isDark ? const Color(0xFF2C2C2E) : const Color(0xFFEDEDED),
-      highlightColor: isDark ? const Color(0xFF3A3A3C) : const Color(0xFFF8F8F8),
+      baseColor: isDark ? AppTheme.darkBorder : AppTheme.borderColor,
+      highlightColor: isDark ? AppTheme.darkTextDisabled : AppTheme.tableHeaderBg,
       child: ListView.builder(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         physics: const NeverScrollableScrollPhysics(),
@@ -34,13 +34,13 @@ class _SkeletonCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final barColor = isDark ? const Color(0xFF2C2C2E) : Colors.white;
+    final barColor = isDark ? AppTheme.darkBorder : AppTheme.bgCard;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
       decoration: BoxDecoration(
         color: AppTheme.surfaceCard(context),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
       ),
       child: Row(
         children: [
