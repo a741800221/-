@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/trading_calendar.dart';
 import '../../../domain/entities/fund_entity.dart';
 import '../../bloc/holdings/holdings_bloc.dart';
 import '../../bloc/holdings/holdings_event.dart';
 import '../../bloc/holdings/holdings_state.dart';
+import '../../widgets/state_views.dart';
 
 class HoldingsPage extends StatefulWidget {
   const HoldingsPage({super.key});
@@ -341,28 +343,7 @@ class _HoldingsPageState extends State<HoldingsPage>
     );
   }
 
-  Widget _changePill(double value) {
-    final fg = AppTheme.changeColorOf(context, value);
-    final bg = AppTheme.changeBgColorOf(context, value);
-    final arrow = value > 0 ? '▲' : value < 0 ? '▼' : '–';
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(AppTheme.radiusPill),
-      ),
-      child: Text(
-        '$arrow ${AppTheme.formatPercent(value)}',
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: fg,
-          fontFeatures: AppTheme.tabularFigures,
-          height: 1.2,
-        ),
-      ),
-    );
-  }
+  Widget _changePill(double value) => ChangePill(value: value, fontSize: 11);
 
   String? _formatRefreshTime(DateTime? time) {
     if (time == null) return null;
@@ -377,12 +358,9 @@ class _HoldingsPageState extends State<HoldingsPage>
   /// 表头用短文案（窄屏横滑首屏也能读全）；汇总条仍用完整「昨日估算」等
   String _estimateColumnLabel(HoldingsState state) {
     final now = DateTime.now();
-    final h = now.hour;
-    final m = now.minute;
-    final weekday = now.weekday;
-    final isWeekend = weekday == 6 || weekday == 7;
-    if (isWeekend) return '上日估';
-    if (h < 9 || (h == 9 && m < 30)) return '昨估';
+    // 走交易日历:周末与法定节假日都不该显示「今估」
+    if (!TradingCalendar.isTradingDay(now)) return '上日估';
+    if (now.hour < 9 || (now.hour == 9 && now.minute < 30)) return '昨估';
     return '今估';
   }
 
@@ -395,12 +373,8 @@ class _HoldingsPageState extends State<HoldingsPage>
 
   String _estimateFullLabel(HoldingsState state) {
     final now = DateTime.now();
-    final h = now.hour;
-    final m = now.minute;
-    final weekday = now.weekday;
-    final isWeekend = weekday == 6 || weekday == 7;
-    if (isWeekend) return '上日估算';
-    if (h < 9 || (h == 9 && m < 30)) return '昨日估算';
+    if (!TradingCalendar.isTradingDay(now)) return '上日估算';
+    if (now.hour < 9 || (now.hour == 9 && now.minute < 30)) return '昨日估算';
     return '今日估算';
   }
 
@@ -536,12 +510,17 @@ class _HoldingsPageState extends State<HoldingsPage>
           orElse: () => state,
         );
       },
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 4, bottom: 4),
-        itemCount: state.sortedHoldings.length,
-        itemBuilder: (ctx, i) => _buildRow(state.sortedHoldings[i], i),
-      ),
+      child: Builder(builder: (ctx) {
+        // sortedHoldings 是每次访问都重排的 getter,itemBuilder 里逐行取
+        // 会造成每帧 O(可见行数) 次全量排序——取一次复用。
+        final sorted = state.sortedHoldings;
+        return ListView.builder(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(top: 4, bottom: 4),
+          itemCount: sorted.length,
+          itemBuilder: (ctx, i) => _buildRow(sorted[i], i),
+        );
+      }),
     );
   }
 

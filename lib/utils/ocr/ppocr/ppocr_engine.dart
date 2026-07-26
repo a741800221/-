@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -70,8 +69,10 @@ class PpocrEngine {
   Future<void> init() async {
     if (ready) return;
     final ort = OnnxRuntime();
-    _det = await ort.createSessionFromAsset(_detAsset);
-    _rec = await ort.createSessionFromAsset(_recAsset);
+    // 不设线程数时 ORT 移动端默认近似单线程,是识别耗时的第一大头。
+    final opts = OrtSessionOptions(intraOpNumThreads: 4);
+    _det = await ort.createSessionFromAsset(_detAsset, options: opts);
+    _rec = await ort.createSessionFromAsset(_recAsset, options: opts);
     _detIn = _det!.inputNames.first;
     _recIn = _rec!.inputNames.first;
     final raw = await rootBundle.loadString(_dictAsset);

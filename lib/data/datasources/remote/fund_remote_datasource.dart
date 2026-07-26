@@ -38,21 +38,28 @@ class FundRemoteDataSource extends _RemoteDataSourceBase
 
   // ── 三级降级：GZ+PZ → 仅PZ → 蛋卷 → 抛异常 ──
   Future<FundAccurateData> fetchFundAccurateData(String code) async {
-    // Level 1: GZ + PZ 并行
-    Map<String, dynamic>? gz;
-    PzData? pz;
-
-    try {
-      gz = await fetchFundGZ(code);
-    } catch (e) {
-      debugPrint('[API] GZ失败($code): $e, 降级为仅PZ');
-    }
-
-    try {
-      pz = await fetchPzData(code);
-    } catch (e) {
-      debugPrint('[API] PZ失败($code): $e');
-    }
+    // Level 1: GZ + PZ 真并行(旧代码注释写着并行、实际顺序 await,白等一倍)。
+    // 用返回值而非闭包内赋值,保住 gz/pz 的空安全类型提升。
+    final results = await Future.wait<dynamic>([
+      () async {
+        try {
+          return await fetchFundGZ(code);
+        } catch (e) {
+          debugPrint('[API] GZ失败($code): $e, 降级为仅PZ');
+          return null;
+        }
+      }(),
+      () async {
+        try {
+          return await fetchPzData(code);
+        } catch (e) {
+          debugPrint('[API] PZ失败($code): $e');
+          return null;
+        }
+      }(),
+    ]);
+    final gz = results[0] as Map<String, dynamic>?;
+    final pz = results[1] as PzData?;
 
     // GZ 成功 → 最优路径
     if (gz != null) {
