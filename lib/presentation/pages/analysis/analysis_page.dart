@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../widgets/state_views.dart';
 import '../../bloc/holdings/holdings_bloc.dart';
 import '../../bloc/holdings/holdings_event.dart';
 import '../../bloc/holdings/holdings_state.dart';
@@ -108,105 +109,58 @@ class AnalysisPage extends StatelessWidget {
   }
 
   Widget _buildEmpty(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.analytics_outlined,
-              size: 64, color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.3)),
-          const SizedBox(height: 16),
-          const Text('暂无持仓数据',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          Text('添加基金后查看收益分析',
-              style: TextStyle(
-                  color: AppTheme.textSecondaryOf(context).withValues(alpha: 0.6))),
-        ],
-      ),
+    return const EmptyStateView(
+      icon: Icons.analytics_outlined,
+      title: '暂无持仓数据',
+      subtitle: '添加基金后查看收益分析',
     );
   }
 
-  Widget _buildOverviewCard(BuildContext context, HoldingSummary s, int upCount, int totalCount) {
-    final isUp = s.totalProfit >= 0;
+  Widget _buildOverviewCard(
+      BuildContext context, HoldingSummary s, int upCount, int totalCount) {
+    final profitColor = AppTheme.changeColorOf(context, s.totalProfit);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isUp
-              ? [const Color(0xFFe4393c), const Color(0xFFe57373)]
-              : [const Color(0xFF18a058), const Color(0xFF52c99a)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-              color: (isUp ? AppTheme.upColor : AppTheme.downColor)
-                  .withValues(alpha: 0.3),
-              blurRadius: 12,
-              offset: const Offset(0, 4)),
-        ],
+        color: AppTheme.surfaceCard(context),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        boxShadow: AppTheme.cardShadow(Theme.of(context).brightness),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('持仓总览',
-              style: TextStyle(
-                  fontSize: 14, color: Colors.white.withValues(alpha: 0.8))),
-          const SizedBox(height: 12),
           Row(
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('总收益',
-                        style: TextStyle(
-                            fontSize: 13,
-                            color: Colors.white.withValues(alpha: 0.7))),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${isUp ? '+' : ''}¥${s.totalProfit.toStringAsFixed(2)}',
-                      style: const TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('收益率',
-                        style: TextStyle(
-                            fontSize: 13,
-                            color: Colors.white.withValues(alpha: 0.7))),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${(s.totalProfitRate * 100).toStringAsFixed(2)}%',
-                      style: const TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white),
-                    ),
-                  ],
-                ),
-              ),
+              Text('持仓总览',
+                  style: TextStyle(
+                      fontSize: 14,
+                      color: AppTheme.textSecondaryOf(context))),
+              const Spacer(),
+              ChangePill(value: s.totalProfitRate * 100),
             ],
+          ),
+          const SizedBox(height: 16),
+          Text('总收益',
+              style: TextStyle(
+                  fontSize: 13, color: AppTheme.textSecondaryOf(context))),
+          const SizedBox(height: 4),
+          Text(
+            '${s.totalProfit >= 0 ? '+' : ''}¥${s.totalProfit.toStringAsFixed(2)}',
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.bold,
+              color: profitColor,
+              fontFeatures: AppTheme.tabularFigures,
+            ),
           ),
           const SizedBox(height: 16),
           Row(
             children: [
-              _statPill('总市值', '¥${s.totalValue.toStringAsFixed(0)}',
-                  Colors.white.withValues(alpha: 0.2)),
+              _statPill(context, '总市值', '¥${s.totalValue.toStringAsFixed(0)}'),
               const SizedBox(width: 8),
-              _statPill('总成本', '¥${s.totalCost.toStringAsFixed(0)}',
-                  Colors.white.withValues(alpha: 0.2)),
+              _statPill(context, '总成本', '¥${s.totalCost.toStringAsFixed(0)}'),
               const SizedBox(width: 8),
-              _statPill('盈利', '$upCount/$totalCount只',
-                  Colors.white.withValues(alpha: 0.2)),
+              _statPill(context, '盈利', '$upCount/$totalCount只'),
             ],
           ),
         ],
@@ -214,22 +168,28 @@ class AnalysisPage extends StatelessWidget {
     );
   }
 
-  Widget _statPill(String label, String value, Color bg) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration:
-          BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
-      child: Column(
-        children: [
-          Text(label,
-              style: TextStyle(
-                  fontSize: 11, color: Colors.white.withValues(alpha: 0.7))),
-          Text(value,
-              style: const TextStyle(
-                  fontSize: 12,
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600)),
-        ],
+  Widget _statPill(BuildContext context, String label, String value) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: AppTheme.surfacePage(context),
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+        ),
+        child: Column(
+          children: [
+            Text(label,
+                style: TextStyle(
+                    fontSize: 11, color: AppTheme.textSecondaryOf(context))),
+            const SizedBox(height: 2),
+            Text(value,
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textPrimaryOf(context),
+                    fontFeatures: AppTheme.tabularFigures)),
+          ],
+        ),
       ),
     );
   }
@@ -249,19 +209,20 @@ class AnalysisPage extends StatelessWidget {
         final h = e.value;
         final rate = _parseProfitRate(h.profitRate);
         final isUp = rate >= 0;
-        final color = idx == 0
-            ? Colors.amber
-            : (isUp ? AppTheme.upColor : AppTheme.downColor);
+        final changeColor = AppTheme.changeColorOf(context, rate);
+        final isTop = idx == 0;
+        final isMedal = idx < 3;
 
         return Container(
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
             color: AppTheme.surfaceElevated(context),
-            borderRadius: BorderRadius.circular(10),
-            border: idx == 0
+            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+            border: isTop
                 ? Border.all(
-                    color: Colors.amber.withValues(alpha: 0.3), width: 1)
+                    color: AppTheme.statusWarning.withValues(alpha: 0.3),
+                    width: 1)
                 : null,
           ),
           child: Row(
@@ -270,17 +231,20 @@ class AnalysisPage extends StatelessWidget {
                 width: 24,
                 height: 24,
                 decoration: BoxDecoration(
-                  color: idx < 3
-                      ? Colors.amber.withValues(alpha: 0.1)
+                  color: isMedal
+                      ? AppTheme.statusWarning.withValues(alpha: 0.12)
                       : AppTheme.surfacePage(context),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusPill),
                 ),
                 child: Center(
                   child: Text('${idx + 1}',
                       style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: idx < 3 ? Colors.amber : AppTheme.textMutedOf(context))),
+                          fontFeatures: AppTheme.tabularFigures,
+                          color: isMedal
+                              ? AppTheme.statusWarning
+                              : AppTheme.textMutedOf(context))),
                 ),
               ),
               const SizedBox(width: 12),
@@ -289,14 +253,16 @@ class AnalysisPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(h.name,
-                        style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.textPrimaryOf(context)),
                         overflow: TextOverflow.ellipsis),
                     Text(h.code,
                         style: TextStyle(
                             fontSize: 11,
-                            color:
-                                AppTheme.textSecondaryOf(context).withValues(alpha: 0.7))),
+                            fontFeatures: AppTheme.tabularFigures,
+                            color: AppTheme.textSecondaryOf(context))),
                   ],
                 ),
               ),
@@ -308,12 +274,15 @@ class AnalysisPage extends StatelessWidget {
                     style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.bold,
-                        color: color),
+                        fontFeatures: AppTheme.tabularFigures,
+                        color: changeColor),
                   ),
                   Text(
                     '${isUp ? '+' : ''}¥${h.profit.toStringAsFixed(2)}',
                     style: TextStyle(
-                        fontSize: 11, color: color.withValues(alpha: 0.8)),
+                        fontSize: 11,
+                        fontFeatures: AppTheme.tabularFigures,
+                        color: changeColor.withValues(alpha: 0.8)),
                   ),
                 ],
               ),
@@ -328,26 +297,27 @@ class AnalysisPage extends StatelessWidget {
     final total = types.fold<double>(0, (sum, e) => sum + e.value);
     if (total == 0) return const SizedBox.shrink();
 
-    final colors = [
-      AppTheme.primary,
-      AppTheme.upColor,
-      Colors.orange,
-      Colors.purple,
-      Colors.teal,
-      Colors.grey
+    // 中性分类色板：品牌蓝 + 状态琥珀 + 灰阶，暗色安全，避开涨跌红绿。
+    final categoryColors = <Color>[
+      AppTheme.brandOf(context),
+      AppTheme.statusWarning,
+      AppTheme.textSecondaryOf(context),
+      AppTheme.textMutedOf(context),
+      AppTheme.brandOf(context).withValues(alpha: 0.5),
+      AppTheme.textDisabledOf(context),
     ];
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppTheme.surfaceElevated(context),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
       ),
       child: Column(
         children: [
           // 水平条
           ClipRRect(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
             child: Row(
               children: types.asMap().entries.map((e) {
                 final ratio = e.value.value / total;
@@ -355,7 +325,7 @@ class AnalysisPage extends StatelessWidget {
                   flex: (ratio * 100).round().clamp(1, 100),
                   child: Container(
                     height: 10,
-                    color: colors[e.key % colors.length],
+                    color: categoryColors[e.key % categoryColors.length],
                   ),
                 );
               }).toList(),
@@ -373,8 +343,8 @@ class AnalysisPage extends StatelessWidget {
                     width: 12,
                     height: 12,
                     decoration: BoxDecoration(
-                      color: colors[e.key % colors.length],
-                      borderRadius: BorderRadius.circular(3),
+                      color: categoryColors[e.key % categoryColors.length],
+                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -383,14 +353,17 @@ class AnalysisPage extends StatelessWidget {
                           fontSize: 13, color: AppTheme.textPrimaryOf(context))),
                   const Spacer(),
                   Text('¥${e.value.value.toStringAsFixed(0)}',
-                      style: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w600)),
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textPrimaryOf(context),
+                          fontFeatures: AppTheme.tabularFigures)),
                   const SizedBox(width: 8),
                   Text('${(ratio * 100).toStringAsFixed(1)}%',
                       style: TextStyle(
                           fontSize: 12,
-                          color:
-                              AppTheme.textSecondaryOf(context).withValues(alpha: 0.7))),
+                          fontFeatures: AppTheme.tabularFigures,
+                          color: AppTheme.textSecondaryOf(context))),
                 ],
               ),
             );
@@ -407,13 +380,14 @@ class AnalysisPage extends StatelessWidget {
         final rate = _parseProfitRate(h.profitRate);
         final isUp = rate >= 0;
         final ratio = total > 0 ? h.marketValue / total : 0.0;
+        final changeColor = AppTheme.changeColorOf(context, rate);
 
         return Container(
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: AppTheme.surfaceElevated(context),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           ),
           child: Column(
             children: [
@@ -424,15 +398,17 @@ class AnalysisPage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(h.name,
-                            style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w600),
+                            style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.textPrimaryOf(context)),
                             overflow: TextOverflow.ellipsis),
                         Text(
                             '${h.code} · ${(ratio * 100).toStringAsFixed(1)}% 仓位',
                             style: TextStyle(
                                 fontSize: 11,
-                                color: AppTheme.textSecondaryOf(context)
-                                    .withValues(alpha: 0.7))),
+                                fontFeatures: AppTheme.tabularFigures,
+                                color: AppTheme.textSecondaryOf(context))),
                       ],
                     ),
                   ),
@@ -440,28 +416,29 @@ class AnalysisPage extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Text('¥${h.marketValue.toStringAsFixed(2)}',
-                          style: const TextStyle(
-                              fontSize: 13, fontWeight: FontWeight.w600)),
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textPrimaryOf(context),
+                              fontFeatures: AppTheme.tabularFigures)),
                       Text('${isUp ? '+' : ''}¥${h.profit.toStringAsFixed(2)}',
                           style: TextStyle(
                               fontSize: 12,
-                              color: isUp
-                                  ? AppTheme.upColor
-                                  : AppTheme.downColor)),
+                              fontFeatures: AppTheme.tabularFigures,
+                              color: changeColor)),
                     ],
                   ),
                 ],
               ),
               const SizedBox(height: 8),
-              // 简单柱状图表示占比
+              // 简单柱状图表示占比（中性品牌色，占比非涨跌信号）
               ClipRRect(
-                borderRadius: BorderRadius.circular(3),
+                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 child: LinearProgressIndicator(
                   value: ratio.clamp(0.0, 1.0),
-
-                  valueColor: AlwaysStoppedAnimation(isUp
-                      ? AppTheme.upColor.withValues(alpha: 0.7)
-                      : AppTheme.downColor.withValues(alpha: 0.7)),
+                  backgroundColor: AppTheme.borderLightOf(context),
+                  valueColor:
+                      AlwaysStoppedAnimation(AppTheme.brandOf(context)),
                   minHeight: 4,
                 ),
               ),
