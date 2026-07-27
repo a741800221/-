@@ -195,3 +195,34 @@ class AggregatedFund {
     required this.stocks,
   });
 }
+
+/// FundMNFInfo 批量接口单基金条目(天天基金移动端)
+///
+/// 2025-09 前后 fundgz JSONP 接口下线(全码返回静态404页),盘中估值
+/// 数据源全行业随监管去估值化消失(东财/蛋卷/腾讯均停更)。此接口一次
+/// 请求返回全部持仓的确认净值+净值日期+当日涨幅,是现存最轻的确权数据源。
+///
+/// 坑:货币基金的 NAV 字段是**每万份收益**(如 0.2279)不是单位净值,
+/// 且 NAVCHGRT 为 "--";个别基金也会出现 NAVCHGRT="--"(非交易日披露等)。
+/// 因此 [dayChange] 解析失败(null)的条目一律不可当净值型基金采用。
+class EmFundBatchInfo {
+  final String code;
+  final String name;
+  final double nav; // NAV(净值型=单位净值;货币型=每万份收益,勿混用)
+  final double accNav; // ACCNAV 累计净值
+  final String navDate; // PDATE,yyyy-MM-dd(接口原生带横杠)
+  final double? dayChange; // NAVCHGRT,"--" 时为 null
+
+  const EmFundBatchInfo({
+    required this.code,
+    required this.name,
+    required this.nav,
+    required this.accNav,
+    required this.navDate,
+    required this.dayChange,
+  });
+
+  /// 可作为净值型基金数据采用:净值为正且当日涨幅可解析。
+  /// 货币基金/异常条目走不进来,由调用方回退单基金降级链路。
+  bool get usableAsNavFund => nav > 0 && dayChange != null;
+}

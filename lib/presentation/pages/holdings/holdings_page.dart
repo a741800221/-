@@ -217,15 +217,28 @@ class _HoldingsPageState extends State<HoldingsPage>
   }
 
   // ── 顶部汇总 ───────────────────────────────────────────────
+
+  /// 是否存在任何估值数据。盘中估值源已全行业下线(fundgz 2025-09 退役),
+  /// 正常情况下恒为 false;保留判断是为了数据源若恢复 UI 自动回到估算语义。
+  bool _anyEstimate(HoldingsState state) => state.holdings.any((h) =>
+      (h.estimateChange ?? 0) != 0 || (h.estimateTime?.isNotEmpty == true));
+
+  /// 今日收益是否有真实依据(净值已出或有估值);没有就显示 --,不显示 +0.00
+  bool _hasTodayData(HoldingsState state) =>
+      state.holdings.any((h) => h.navUpdated) || _anyEstimate(state);
+
   Widget _buildSummaryBar(HoldingsState state) {
     final s = state.summary;
     final firstHolding =
         state.holdings.isNotEmpty ? state.holdings.first : null;
     final changeUpdateTime = firstHolding?.changeUpdateTime ?? '';
-    final estLabel = _estimateFullLabel(state);
+    final anyEst = _anyEstimate(state);
     final navLabel = _navFullLabel(state);
-    final timeContext = '估算=$estLabel · 净值=$navLabel';
+    final timeContext = anyEst
+        ? '估算=${_estimateFullLabel(state)} · 净值=$navLabel'
+        : '净值=$navLabel · 盘中估值源已停服';
     final refreshHint = _formatRefreshTime(state.lastRefreshTime);
+    final hasTodayData = _hasTodayData(state);
 
     final elevated = AppTheme.surfaceElevated(context);
     final muted = AppTheme.textMutedOf(context);
@@ -236,8 +249,11 @@ class _HoldingsPageState extends State<HoldingsPage>
     final todayRate = s.totalValue > 0 ? (s.todayProfit / s.totalValue) * 100 : 0.0;
 
     final totalText = _hideMoney ? '****' : AppTheme.formatMoney(s.totalValue);
-    final todayMoney =
-        _hideMoney ? '****' : AppTheme.formatSignedMoney(s.todayProfit);
+    final todayMoney = !hasTodayData
+        ? '--'
+        : _hideMoney
+            ? '****'
+            : AppTheme.formatSignedMoney(s.todayProfit);
     final holdMoney =
         _hideMoney ? '****' : AppTheme.formatSignedMoney(s.totalProfit);
 
@@ -271,8 +287,8 @@ class _HoldingsPageState extends State<HoldingsPage>
                 child: _sumMetricCard(
                   label: '今日收益',
                   money: todayMoney,
-                  rate: _hideMoney ? null : todayRate,
-                  value: s.todayProfit,
+                  rate: (_hideMoney || !hasTodayData) ? null : todayRate,
+                  value: hasTodayData ? s.todayProfit : 0,
                 ),
               ),
               const SizedBox(width: 10),
@@ -357,6 +373,7 @@ class _HoldingsPageState extends State<HoldingsPage>
 
   /// 表头用短文案（窄屏横滑首屏也能读全）；汇总条仍用完整「昨日估算」等
   String _estimateColumnLabel(HoldingsState state) {
+    if (!_anyEstimate(state)) return '估涨跌'; // 估值源停服,列恒为 --
     final now = DateTime.now();
     // 走交易日历:周末与法定节假日都不该显示「今估」
     if (!TradingCalendar.isTradingDay(now)) return '上日估';
@@ -365,10 +382,11 @@ class _HoldingsPageState extends State<HoldingsPage>
   }
 
   String _navColumnLabel(HoldingsState state) {
+    // 该列显示的是最新确认净值的当日涨幅,不是净值本身——按内容命名
     if (state.holdings.isNotEmpty && state.holdings.first.navUpdated) {
-      return '今净';
+      return '今涨跌';
     }
-    return '昨净';
+    return '上日涨跌';
   }
 
   String _estimateFullLabel(HoldingsState state) {
@@ -382,7 +400,7 @@ class _HoldingsPageState extends State<HoldingsPage>
     if (state.holdings.isNotEmpty && state.holdings.first.navUpdated) {
       return '今日净值';
     }
-    return '昨日净值';
+    return '上一交易日净值';
   }
 
   Widget _buildTableHeader(HoldingsState state) {
@@ -530,6 +548,9 @@ class _HoldingsPageState extends State<HoldingsPage>
     final estChange = h.estimateChange ?? 0;
     final hasEst =
         h.estimateTime?.isNotEmpty == true || estChange.abs() > 0.001;
+    // 今日收益只有两种真实依据:净值已出(真实)或有估值(估算);
+    // 都没有时显示 --,不显示 +0.00 冒充"没涨没跌"
+    final hasTodayData = h.navUpdated || hasEst;
 
     final card = AppTheme.surfaceCard(context);
     final primaryText = AppTheme.textPrimaryOf(context);
@@ -612,10 +633,14 @@ class _HoldingsPageState extends State<HoldingsPage>
                     ),
                     _pctCell(dayPct, _colW),
                     _dCell(
-                      _hideMoney
-                          ? '****'
-                          : AppTheme.formatSignedMoney(h.todayProfit),
-                      AppTheme.changeColorOf(context, h.todayProfit),
+                      !hasTodayData
+                          ? '--'
+                          : _hideMoney
+                              ? '****'
+                              : AppTheme.formatSignedMoney(h.todayProfit),
+                      hasTodayData
+                          ? AppTheme.changeColorOf(context, h.todayProfit)
+                          : muted,
                       _colW,
                     ),
                     _dCell(

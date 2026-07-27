@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../../../domain/entities/fund_entity.dart';
 import '../../../utils/cache_manager.dart';
+import 'internal_models.dart';
 import 'remote_dio_accessor.dart';
 
 /// 净值与估值数据源 mixin
@@ -116,4 +117,65 @@ mixin FundEstimateDataSource on RemoteDioAccessor {
 
   /// GZ 缓存清理（供 facade 调用）
   void clearGzCache() => _gzCacheMgr.clear();
+
+  /// 批量获取基金确认净值信息(FundMNFInfo,一次请求带全部代码)。
+  /// 返回 code → 条目;网络失败抛异常由调用方决定降级。
+  /// 单条 ~330B,30 只持仓一趟 ~10KB——对比旧热路径逐基金全量
+  /// pingzhongdata(几百 KB × N)是数量级差距。
+  Future<Map<String, EmFundBatchInfo>> fetchFundInfoBatch(
+      List<String> codes) async {
+    final result = <String, EmFundBatchInfo>{};
+    if (codes.isEmpty) return result;
+
+    // 单请求代码数上限 60,超出分块(接口 pageSize 语义即每页条数)
+    for (var i = 0; i < codes.length; i += 60) {
+      final chunk = codes.skip(i).take(60).toList();
+      final response = await dio.get(
+        'https://fundmobapi.eastmoney.com/FundMNewApi/FundMNFInfo',
+        queryParameters: {
+          'pageIndex': 1,
+          'pageSize': chunk.length,
+          'plat': 'Android',
+          'appType': 'ttjj',
+          'product': 'EFund',
+          'Version': 1,
+          'deviceid': '00000000-0000-0000-0000-000000000000',
+          'Fcodes': chunk.join(','),
+        },
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: {
+            // fundmobapi 风控:桌面 Windows UA + plat=Android 组合会被软拒
+            // (ErrCode 61136403 "网络繁忙",宿主机 curl A/B 实测确认)。
+            // 只覆写本请求,不动全局 dio 的桌面 UA(其他站点依赖它)。
+            'User-Agent':
+                'Mozilla/5.0 (Linux; Android 12; M2012K11AC) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+          },
+        ),
+      );
+      final body = jsonDecode(response.data as String);
+      final datas = body['Datas'];
+      if (datas is! List) {
+        // 诊断留痕:接口活着但没给数据(反爬/参数变更)时能从日志直接看到原因
+        final raw = response.data as String;
+        debugPrint(
+            '[API] 批量净值响应无Datas: ${raw.substring(0, raw.length > 200 ? 200 : raw.length)}');
+        continue;
+      }
+      for (final item in datas) {
+        if (item is! Map) continue;
+        final code = (item['FCODE'] ?? '').toString();
+        if (code.isEmpty) continue;
+        result[code] = EmFundBatchInfo(
+          code: code,
+          name: (item['SHORTNAME'] ?? '').toString(),
+          nav: double.tryParse((item['NAV'] ?? '').toString()) ?? 0.0,
+          accNav: double.tryParse((item['ACCNAV'] ?? '').toString()) ?? 0.0,
+          navDate: (item['PDATE'] ?? '').toString(),
+          dayChange: double.tryParse((item['NAVCHGRT'] ?? '').toString()),
+        );
+      }
+    }
+    return result;
+  }
 }

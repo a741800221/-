@@ -183,20 +183,30 @@ class HoldingsBloc extends Bloc<HoldingsEvent, HoldingsState> {
     ));
   }
 
-  /// 并发丰富所有持仓的实时数据（限制并发数防止触发 API 限流）
+  /// 丰富所有持仓:先一次批量请求拿全部确认净值(单请求 ~10KB),
+  /// 批量里没有的(货币基金/异常条目/批量接口挂了)走单基金降级链,
+  /// 5 并发一批防限流。旧版逐基金拉几百 KB pingzhongdata 已废。
   Future<List<HoldingWithProfit>> _enrichAll(
       List<HoldingRecord> records) async {
     if (records.isEmpty) return [];
+    Map<String, FundAccurateData> batch = {};
+    try {
+      batch = await _repository
+          .fetchFundAccurateDataBatch(records.map((r) => r.code).toList());
+    } catch (e) {
+      debugPrint('[Holdings] 批量净值失败,全部走单基金降级: $e');
+    }
     final results = <HoldingWithProfit>[];
-    // 分批：每批最多 5 个并发
     for (var i = 0; i < records.length; i += 5) {
-      final batch = records.skip(i).take(5).map(_enrichOne);
-      results.addAll(await Future.wait(batch));
+      final chunk =
+          records.skip(i).take(5).map((h) => _enrichOne(h, batch[h.code]));
+      results.addAll(await Future.wait(chunk));
     }
     return results;
   }
 
-  Future<HoldingWithProfit> _enrichOne(HoldingRecord h) async {
+  Future<HoldingWithProfit> _enrichOne(
+      HoldingRecord h, FundAccurateData? prefetched) async {
     double currentNav = h.buyNetValue;
     double currentValue = h.amount;
     double dayChangePct = 0;
@@ -209,7 +219,8 @@ class HoldingsBloc extends Bloc<HoldingsEvent, HoldingsState> {
     double effectiveShares = h.shares;
 
     try {
-      final data = await _repository.fetchFundAccurateData(h.code);
+      final data =
+          prefetched ?? await _repository.fetchFundAccurateData(h.code);
       if (data.nav > 0) {
         currentNav = data.nav;
       }
@@ -240,12 +251,12 @@ class HoldingsBloc extends Bloc<HoldingsEvent, HoldingsState> {
     // 今日收益:净值已出用真实当日涨幅;交易日开盘后(净值未出)用盘中估算
     // ——旧逻辑全天用 dayChange(上一确认日涨幅),盘中「今日收益」显示的
     // 其实是昨天的钱,与行标签「当日估算涨跌」自相矛盾。
+    // navUpdated 但 dayChange 缺数据(晚间 GZ 先于 PZ 更新的短窗)落回估算分支,
+    // 不显示 0;数据源侧保证 dayChange 与 navDate 严格配对,错配给 0。
     double todayProfit = 0;
-    if (navUpdated) {
-      if (dayChangePct != 0 && dayChangePct.abs() < 20) {
-        final prevNav = currentNav / (1 + dayChangePct / 100);
-        todayProfit = effectiveShares * (currentNav - prevNav);
-      }
+    if (navUpdated && dayChangePct != 0 && dayChangePct.abs() < 20) {
+      final prevNav = currentNav / (1 + dayChangePct / 100);
+      todayProfit = effectiveShares * (currentNav - prevNav);
     } else if (isTradingDay &&
         (isTradingTime || hour >= 15) &&
         estChange != 0 &&
@@ -257,7 +268,10 @@ class HoldingsBloc extends Bloc<HoldingsEvent, HoldingsState> {
     final profit = currentValue - h.amount;
     final profitRate = h.amount > 0 ? profit / h.amount : 0.0;
 
-    // 根据时间动态生成标签
+    // 根据时间动态生成标签。估值源已全行业下线(fundgz 2025-09 退役),
+    // 无估值数据时禁止把昨日涨幅标成"当日估算"——曾经整个盘中都在
+    // 拿上一交易日涨幅冒充今日估算,钱数看着对但语义全错。
+    final hasEstimateData = estimateTime.isNotEmpty || estChange != 0;
     String changeLabel;
     String changeUpdateTime;
 
@@ -270,14 +284,24 @@ class HoldingsBloc extends Bloc<HoldingsEvent, HoldingsState> {
       changeLabel = '昨日涨跌';
       changeUpdateTime = navDate.isNotEmpty ? '$navDate净值' : '';
     } else if (isTradingTime) {
-      // 交易时间内：显示"当日估算涨跌"
-      changeLabel = '当日估算涨跌';
-      changeUpdateTime = estimateTime.isNotEmpty ? '$estimateTime更新' : '';
+      // 交易时间内:有估值数据才叫"估算",没有就诚实说是上一交易日的
+      if (hasEstimateData) {
+        changeLabel = '当日估算涨跌';
+        changeUpdateTime = estimateTime.isNotEmpty ? '$estimateTime更新' : '';
+      } else {
+        changeLabel = '上一交易日涨跌';
+        changeUpdateTime = navDate.isNotEmpty ? '$navDate净值' : '';
+      }
     } else if (hour >= 15 && hour < 20 && !navUpdated) {
-      // 收盘后到晚上8点，净值未更新：显示"当日估算涨跌（待更新）"
-      changeLabel = '当日估算涨跌';
-      changeUpdateTime =
-          estimateTime.isNotEmpty ? '$estimateTime（待净值更新）' : '待净值更新';
+      // 收盘后到晚上8点，净值未更新
+      if (hasEstimateData) {
+        changeLabel = '当日估算涨跌';
+        changeUpdateTime =
+            estimateTime.isNotEmpty ? '$estimateTime（待净值更新）' : '待净值更新';
+      } else {
+        changeLabel = '上一交易日涨跌';
+        changeUpdateTime = navDate.isNotEmpty ? '$navDate净值 · 待更新' : '待净值更新';
+      }
     } else if (navUpdated) {
       // 净值已更新：显示"当日涨跌"
       changeLabel = '当日涨跌';

@@ -65,6 +65,12 @@ class FundRepositoryImpl implements FundRepository {
   }
 
   @override
+  Future<Map<String, FundAccurateData>> fetchFundAccurateDataBatch(
+      List<String> codes) async {
+    return await _remote.fetchFundAccurateDataBatch(codes);
+  }
+
+  @override
   Future<List<PeriodReturn>> fetchPeriodReturns(String code) async {
     return await _remote.fetchPeriodReturns(code);
   }

@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../../../domain/entities/fund_entity.dart';
+import 'day_change_cache.dart';
 import 'internal_models.dart';
 import 'remote_dio_accessor.dart';
 import 'mixin_estimate.dart';
@@ -31,64 +32,65 @@ class FundRemoteDataSource extends _RemoteDataSourceBase
         SectorDataSource {
   final Dio _dio;
 
+  /// 最新确认日涨幅缓存(按净值日期判新鲜,见 DayChangeCache 文档)
+  final DayChangeCache _dayChangeCache = DayChangeCache();
+
   FundRemoteDataSource(this._dio);
 
   @override
   Dio get dio => _dio;
 
-  // ── 三级降级：GZ+PZ → 仅PZ → 蛋卷 → 抛异常 ──
+  // ── 三级降级：GZ(+昨日涨幅缓存) → 仅PZ → 蛋卷 → 抛异常 ──
   Future<FundAccurateData> fetchFundAccurateData(String code) async {
-    // Level 1: GZ + PZ 真并行(旧代码注释写着并行、实际顺序 await,白等一倍)。
-    // 用返回值而非闭包内赋值,保住 gz/pz 的空安全类型提升。
-    final results = await Future.wait<dynamic>([
-      () async {
-        try {
-          return await fetchFundGZ(code);
-        } catch (e) {
-          debugPrint('[API] GZ失败($code): $e, 降级为仅PZ');
-          return null;
-        }
-      }(),
-      () async {
-        try {
-          return await fetchPzData(code);
-        } catch (e) {
-          debugPrint('[API] PZ失败($code): $e');
-          return null;
-        }
-      }(),
-    ]);
-    final gz = results[0] as Map<String, dynamic>?;
-    final pz = results[1] as PzData?;
+    // Level 1: GZ 为主。dayChange(最新确认日涨幅)每天最多变一次,
+    // 按 GZ 的 jzrq 判新鲜——不新鲜才拉一次几百 KB 的 pingzhongdata。
+    // 旧版每 5 分钟(PZ TTL)per 基金全量重拉 PZ 只为这一个数字。
+    Map<String, dynamic>? gz;
+    try {
+      gz = await fetchFundGZ(code);
+    } catch (e) {
+      debugPrint('[API] GZ失败($code): $e, 降级为仅PZ');
+    }
 
     // GZ 成功 → 最优路径
     if (gz != null) {
+      final jzrq = (gz['jzrq'] ?? '').toString();
+      var entry = _dayChangeCache.get(code);
+      if (!_dayChangeCache.isFresh(code, jzrq)) {
+        try {
+          final pz = await fetchPzData(code);
+          entry = _dayChangeCache.ingestPz(code, pz, jzrq);
+        } catch (e) {
+          // PZ 挂了不拖垮主路径:涨幅缺省 0(与旧版 PZ 失败时一致),旧缓存仍可兜底
+          debugPrint('[API] 昨日涨幅刷新失败($code): $e');
+        }
+      }
       return FundAccurateData(
         code: code,
-        name: pz?.fSName ?? gz['name'] ?? '',
+        name: entry?.name ?? gz['name'] ?? '',
         nav: double.tryParse(gz['dwjz']?.toString() ?? '0') ?? 0.0,
-        navDate: (gz['jzrq'] ?? '').replaceAll('-', ''),
+        navDate: jzrq,
         navChange: 0.0,
         estimate: double.tryParse(gz['gsz']?.toString() ?? '0') ?? 0.0,
         estimateTime: gz['gztime'] ?? '',
         estimateChange: double.tryParse(gz['gszzl']?.toString() ?? '0') ?? 0.0,
         prevClose: 0.0,
         currentValue: double.tryParse(gz['gsz']?.toString() ?? '0') ?? 0.0,
-        dayChange: pz?.netWorthTrend.isNotEmpty == true
-            ? ((pz!.netWorthTrend.last
-                        as Map<String, dynamic>)['equityReturn'] ??
-                    0)
-                .toDouble()
-            : 0.0,
+        dayChange: _dayChangeCache.freshDayChange(code, jzrq) ?? 0.0,
         dataSource: 'gz+pz',
         fundType: '',
         company: '',
-        manager:
-            pz?.managers.isNotEmpty == true ? pz!.managers[0]['name'] : null,
+        manager: entry?.manager,
       );
     }
 
     // Level 2: 仅 PZ
+    PzData? pz;
+    try {
+      pz = await fetchPzData(code);
+    } catch (e) {
+      debugPrint('[API] PZ失败($code): $e');
+    }
     if (pz != null) {
       final navList = pz.netWorthTrend;
       double lastNav = 0, prevNav = 0;
@@ -126,7 +128,7 @@ class FundRemoteDataSource extends _RemoteDataSourceBase
           code: code,
           name: pz.fSName ?? '',
           nav: lastNav,
-          navDate: lastNavDate.replaceAll('-', ''),
+          navDate: lastNavDate,
           navChange: 0.0,
           estimate: lastNav,
           estimateTime: '',
@@ -163,7 +165,7 @@ class FundRemoteDataSource extends _RemoteDataSourceBase
           code: code,
           name: pz.fSName ?? '',
           nav: 0.0,
-          navDate: incomeDate.replaceAll('-', ''),
+          navDate: incomeDate,
           navChange: 0.0,
           estimate: 0.0,
           estimateTime: '',
@@ -218,6 +220,39 @@ class FundRemoteDataSource extends _RemoteDataSourceBase
       debugPrint('[API] fetchFundDetailInfo error ($code): $e');
       return null;
     }
+  }
+
+  /// 批量获取确认净值数据(持仓刷新主路径)。
+  /// 只返回可采用的条目(净值型且涨幅可解析);货币基金、异常条目
+  /// 不在返回里,调用方对缺失代码走 [fetchFundAccurateData] 单基金降级。
+  /// 盘中估值源已死(fundgz 2025-09 下线),estimate 字段置空——
+  /// UI 按「无估值数据」诚实降级,不得再拿昨日涨幅冒充估算。
+  Future<Map<String, FundAccurateData>> fetchFundAccurateDataBatch(
+      List<String> codes) async {
+    final result = <String, FundAccurateData>{};
+    if (codes.isEmpty) return result;
+    final batch = await fetchFundInfoBatch(codes);
+    for (final info in batch.values) {
+      if (!info.usableAsNavFund) continue;
+      result[info.code] = FundAccurateData(
+        code: info.code,
+        name: info.name,
+        nav: info.nav,
+        navDate: info.navDate,
+        navChange: 0.0,
+        estimate: 0.0,
+        estimateTime: '',
+        estimateChange: 0.0,
+        prevClose: 0.0,
+        currentValue: info.nav,
+        dayChange: info.dayChange ?? 0.0,
+        dataSource: 'em-batch',
+        fundType: '',
+        company: '',
+      );
+    }
+    debugPrint('[API] 批量净值: 请求${codes.length}只, 可用${result.length}只');
+    return result;
   }
 
   /// 获取行业配置（蛋卷优先 → pingzhongdata 降级）
@@ -285,6 +320,7 @@ class FundRemoteDataSource extends _RemoteDataSourceBase
     clearGzCache();
     clearPzCache();
     clearDjCache();
+    _dayChangeCache.clear();
     debugPrint('[API] 所有缓存已清除');
   }
 }

@@ -33,6 +33,11 @@ abstract class FundRepository {
   /// 获取基金准确数据（估值+净值综合）
   Future<FundAccurateData> fetchFundAccurateData(String code);
 
+  /// 批量获取确认净值数据(持仓刷新主路径,单请求)。
+  /// 只含可采用条目,缺失代码由调用方走单基金降级。
+  Future<Map<String, FundAccurateData>> fetchFundAccurateDataBatch(
+      List<String> codes);
+
   /// 获取阶段涨幅
   Future<List<PeriodReturn>> fetchPeriodReturns(String code);
 
