@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
+import 'ctc.dart';
+
 /// PP-OCR 的图像工作 isolate。
 ///
 /// 主 isolate 只负责 ONNX session.run(platform channel,本身异步不卡 UI);
@@ -109,8 +111,9 @@ class PpocrWorker {
         .toList();
   }
 
-  /// rec 批量前处理:每框裁剪 → resize 48×W → 归一化。
-  Future<List<RecPrep>> recPrepBatch({
+  /// rec 批量前处理:每框裁剪 → resize 48×W → 归一化,并直接组装成
+  /// 单个填充对齐的批张量 [n,3,recH,wmax](零填充=归一化后的中灰)。
+  Future<RecBatchPrep> recPrepBatch({
     required List<List<int>> boxes,
     required int recH,
   }) async {
@@ -119,15 +122,39 @@ class PpocrWorker {
       'boxes': boxes,
       'recH': recH,
     });
-    final inputs = r['inputs'] as List;
-    final widths = (r['widths'] as List).cast<int>();
+    return RecBatchPrep(
+      batch: (r['batch'] as TransferableTypedData)
+          .materialize()
+          .asFloat32List(),
+      n: r['n'] as int,
+      wmax: r['wmax'] as int,
+    );
+  }
+
+  /// 批量 CTC 贪心解码(识别管线最重的纯 CPU 段,argmax n×t×c 次)。
+  /// 返回每个裁剪条的字典索引序列 + 概率;字符串组装由持有字典的主侧做。
+  Future<List<CtcCrop>> ctcDecodeBatch({
+    required Float32List flat,
+    required int n,
+    required int t,
+    required int c,
+    required int dictLen,
+  }) async {
+    final r = await _request({
+      'cmd': 'ctc',
+      'flat': TransferableTypedData.fromList([flat]),
+      'n': n,
+      't': t,
+      'c': c,
+      'dictLen': dictLen,
+    });
+    final idxs = r['idxs'] as List;
+    final probs = r['probs'] as List;
     return [
-      for (var i = 0; i < inputs.length; i++)
-        RecPrep(
-          input: (inputs[i] as TransferableTypedData)
-              .materialize()
-              .asFloat32List(),
-          width: widths[i],
+      for (var i = 0; i < idxs.length; i++)
+        CtcCrop(
+          (idxs[i] as TransferableTypedData).materialize().asInt32List(),
+          (probs[i] as TransferableTypedData).materialize().asFloat32List(),
         ),
     ];
   }
@@ -254,33 +281,67 @@ class PpocrWorker {
 
         case 'recPrep':
           final s = src!;
-          final boxes =
-              (m['boxes'] as List).map((b) => (b as List).cast<int>());
+          final boxes = (m['boxes'] as List)
+              .map((b) => (b as List).cast<int>())
+              .toList();
           final recH = m['recH'] as int;
-          final inputs = <TransferableTypedData>[];
-          final widths = <int>[];
+          // 先算每框目标宽,取批内最大作为对齐宽度
+          final rws = <int>[];
+          var wmax = 16;
           for (final b in boxes) {
             final w = b[2] - b[0], h = b[3] - b[1];
+            final rw = math.max(16, math.min(2000, (w * recH / h).round()));
+            rws.add(rw);
+            if (rw > wmax) wmax = rw;
+          }
+          final n = boxes.length;
+          // 零初始化即填充:归一化 (x/255-0.5)/0.5 下 0 = 中灰,与
+          // PaddleOCR 参考实现的批内右侧零填充一致
+          final batch = Float32List(n * 3 * recH * wmax);
+          final planeC = recH * wmax;
+          for (var k = 0; k < n; k++) {
+            final b = boxes[k];
+            final w = b[2] - b[0], h = b[3] - b[1];
             final crop = img.copyCrop(s, x: b[0], y: b[1], width: w, height: h);
-            final rw =
-                math.max(16, math.min(2000, (w * recH / h).round()));
+            final rw = rws[k];
             final resized = img.copyResize(crop,
                 width: rw, height: recH, interpolation: img.Interpolation.linear);
-            final input = Float32List(3 * recH * rw);
-            final planeC = recH * rw;
+            final base = k * 3 * planeC;
             for (var y = 0; y < recH; y++) {
+              final rowBase = base + y * wmax;
               for (var x = 0; x < rw; x++) {
                 final p = resized.getPixel(x, y);
-                final idx = y * rw + x;
-                input[idx] = (p.r / 255.0 - 0.5) / 0.5;
-                input[planeC + idx] = (p.g / 255.0 - 0.5) / 0.5;
-                input[2 * planeC + idx] = (p.b / 255.0 - 0.5) / 0.5;
+                batch[rowBase + x] = (p.r / 255.0 - 0.5) / 0.5;
+                batch[planeC + rowBase + x] = (p.g / 255.0 - 0.5) / 0.5;
+                batch[2 * planeC + rowBase + x] = (p.b / 255.0 - 0.5) / 0.5;
               }
             }
-            inputs.add(TransferableTypedData.fromList([input]));
-            widths.add(rw);
           }
-          out!.send({'inputs': inputs, 'widths': widths});
+          out!.send({
+            'batch': TransferableTypedData.fromList([batch]),
+            'n': n,
+            'wmax': wmax,
+          });
+          break;
+
+        case 'ctc':
+          final flat =
+              (m['flat'] as TransferableTypedData).materialize().asFloat32List();
+          final crops = ctcGreedyDecodeBatch(
+            flat,
+            m['n'] as int,
+            m['t'] as int,
+            m['c'] as int,
+            m['dictLen'] as int,
+          );
+          out!.send({
+            'idxs': [
+              for (final cr in crops) TransferableTypedData.fromList([cr.indices])
+            ],
+            'probs': [
+              for (final cr in crops) TransferableTypedData.fromList([cr.probs])
+            ],
+          });
           break;
 
         case 'strips':
@@ -385,8 +446,10 @@ class DetPrep {
   });
 }
 
-class RecPrep {
-  final Float32List input;
-  final int width;
-  const RecPrep({required this.input, required this.width});
+class RecBatchPrep {
+  /// 填充对齐的批张量,布局 [n,3,recH,wmax],右侧零填充
+  final Float32List batch;
+  final int n;
+  final int wmax;
+  const RecBatchPrep({required this.batch, required this.n, required this.wmax});
 }

@@ -46,7 +46,10 @@ class PpocrEngine {
   static const _detTileHeight = 1024;
   static const _detTileOverlap = 96;
   static const _recBatch = 12;
-  static const _recConcurrency = 3;
+  // 批张量宽度预算:n×wmax ≤ 此值。宽度排序后同批宽度相近,但超宽名字行
+  // (rw 可到 2000)若与窄数字块同批,padding 无效卷积 + [n,T,6625] 输出
+  // 会把内存与耗时一起撑爆——预算把宽块自动挤成小批。
+  static const _recWidthBudget = 3840;
 
   OrtSession? _det;
   OrtSession? _rec;
@@ -56,6 +59,9 @@ class PpocrEngine {
 
   PpocrWorker? _worker;
   bool _cancelled = false;
+
+  /// rec 模型是否接受动态 batch(n>1)。首次失败即回退逐条并不再尝试。
+  bool _recBatchRunSupported = true;
 
   bool get ready => _det != null && _rec != null && _dict != null;
 
@@ -114,11 +120,13 @@ class PpocrEngine {
     final worker = _worker = await PpocrWorker.spawn();
 
     onStage?.call('decode', 0, 1);
+    final totalWatch = Stopwatch()..start();
     final bytes = await File(imagePath).readAsBytes();
     final (w, h) = await worker.init(bytes);
     lastImageWidth = w;
     lastImageHeight = h;
     onStage?.call('decode', 1, 1);
+    final decodeMs = totalWatch.elapsedMilliseconds;
 
     // ── det:分块流水线(worker 预处理下一块 ∥ ONNX 推理当前块)──
     final ranges = <List<int>>[];
@@ -187,68 +195,111 @@ class PpocrEngine {
     final deduped = _deduplicateBoxes(boxes)
         .where((b) => b[2] - b[0] >= 4 && b[3] - b[1] >= 4)
         .toList();
+    final detMs = totalWatch.elapsedMilliseconds - decodeMs;
 
-    // ── rec:批量预处理 + 有限并发推理 ──
+    // ── rec:宽度排序 → 自适应分批 → [n,3,48,wmax] 批量推理 → CTC 在 worker ──
+    // 旧版逐块 session.run + 3 路伪并发(插件串行化,并发没赚到时间)、
+    // CTC argmax(每块 ~T×6625 次比较)全在主 isolate。现在:
+    // 批张量一次推理砍掉逐块调度开销,argmax/CTC 全部移入 worker。
     onStage?.call('rec', 0, deduped.length);
     final blocks = <OcrBlock>[];
     final confs = <double>[];
     var done = 0;
+    final recWatch = Stopwatch()..start();
 
-    Future<List<RecPrep>>? recPrepF = deduped.isEmpty
+    int predW(List<int> b) {
+      final w = b[2] - b[0], h = b[3] - b[1];
+      return math.max(16, math.min(2000, (w * _recH / h).round()));
+    }
+
+    // 按预估宽度排序,同批宽度相近 → padding 最少
+    final order = List<int>.generate(deduped.length, (i) => i)
+      ..sort((a, b) => predW(deduped[a]).compareTo(predW(deduped[b])));
+
+    // 自适应分批:条数 ≤ _recBatch 且 n×wmax ≤ 预算
+    final batchIdx = <List<int>>[];
+    {
+      var cur = <int>[];
+      var curMax = 0;
+      for (final oi in order) {
+        final pw = math.max(curMax, predW(deduped[oi]));
+        if (cur.isNotEmpty &&
+            (cur.length >= _recBatch ||
+                (cur.length + 1) * pw > _recWidthBudget)) {
+          batchIdx.add(cur);
+          cur = <int>[];
+          curMax = 0;
+        }
+        cur.add(oi);
+        curMax = math.max(curMax, predW(deduped[oi]));
+      }
+      if (cur.isNotEmpty) batchIdx.add(cur);
+    }
+
+    final texts = List<String?>.filled(deduped.length, null);
+    final cropConfs = Float64List(deduped.length);
+
+    Future<RecBatchPrep>? recPrepF = batchIdx.isEmpty
         ? null
         : worker.recPrepBatch(
-            boxes: deduped.sublist(0, math.min(_recBatch, deduped.length)),
-            recH: _recH,
-          );
-    for (var s = 0; s < deduped.length; s += _recBatch) {
+            boxes: [for (final i in batchIdx[0]) deduped[i]], recH: _recH);
+    for (var bi = 0; bi < batchIdx.length; bi++) {
       _checkCancel();
       final cur = await recPrepF!;
-      final nextStart = s + _recBatch;
-      recPrepF = nextStart < deduped.length
+      recPrepF = bi + 1 < batchIdx.length
           ? worker.recPrepBatch(
-              boxes: deduped.sublist(
-                  nextStart, math.min(nextStart + _recBatch, deduped.length)),
-              recH: _recH,
-            )
+              boxes: [for (final i in batchIdx[bi + 1]) deduped[i]],
+              recH: _recH)
           : null;
 
-      final slice = deduped.sublist(s, math.min(nextStart, deduped.length));
-      final results = List<(String, double)?>.filled(cur.length, null);
-      var idx = 0;
-      Future<void> pump() async {
-        while (true) {
-          final k = idx++;
-          if (k >= cur.length) return;
-          results[k] = await _runRec(cur[k]);
-          done++;
-          onStage?.call('rec', done, deduped.length);
+      final (flat, t, c) = await _runRecBatch(cur);
+      if (t == 0 || c == 0) continue;
+      final decoded = await worker.ctcDecodeBatch(
+        flat: flat,
+        n: cur.n,
+        t: t,
+        c: c,
+        dictLen: _dict!.length,
+      );
+      final dict = _dict!;
+      for (var k = 0; k < cur.n; k++) {
+        final orig = batchIdx[bi][k];
+        final cr = decoded[k];
+        final sb = StringBuffer();
+        for (final ci in cr.indices) {
+          sb.write(dict[ci]);
         }
+        texts[orig] = sb.toString();
+        cropConfs[orig] = cr.probs.isEmpty
+            ? 0
+            : cr.probs.reduce((a, b) => a + b) / cr.probs.length;
       }
-
-      await Future.wait(
-          List.generate(_recConcurrency, (_) => pump(), growable: false));
-
-      for (var k = 0; k < cur.length; k++) {
-        final r = results[k];
-        if (r == null) continue;
-        final text = r.$1.trim();
-        if (text.isEmpty) continue;
-        confs.add(r.$2);
-        final b = slice[k];
-        blocks.add(OcrBlock(
-          text: text,
-          left: b[0].toDouble(),
-          top: b[1].toDouble(),
-          right: b[2].toDouble(),
-          bottom: b[3].toDouble(),
-        ));
-      }
+      done += cur.n;
+      onStage?.call('rec', done, deduped.length);
     }
+
+    // 按原框顺序组装(排序只影响推理批次,不影响输出顺序)
+    for (var i = 0; i < deduped.length; i++) {
+      final text = (texts[i] ?? '').trim();
+      if (text.isEmpty) continue;
+      confs.add(cropConfs[i]);
+      final b = deduped[i];
+      blocks.add(OcrBlock(
+        text: text,
+        left: b[0].toDouble(),
+        top: b[1].toDouble(),
+        right: b[2].toDouble(),
+        bottom: b[3].toDouble(),
+      ));
+    }
+    recWatch.stop();
 
     lastAvgConfidence =
         confs.isEmpty ? 0 : confs.reduce((a, b) => a + b) / confs.length;
     debugPrint(
-        '[OCR] PP-OCR 识别 ${blocks.length} 块,平均置信度 ${lastAvgConfidence.toStringAsFixed(2)}');
+        '[OCR] PP-OCR 识别 ${blocks.length} 块,平均置信度 ${lastAvgConfidence.toStringAsFixed(2)},'
+        '耗时 decode ${decodeMs}ms + det ${detMs}ms + rec ${recWatch.elapsedMilliseconds}ms'
+        '/${batchIdx.length}批(批量推理=${_recBatchRunSupported ? "开" : "回退逐条"})');
     return blocks;
   }
 
@@ -271,48 +322,76 @@ class PpocrEngine {
     }
   }
 
-  Future<(String, double)> _runRec(RecPrep prep) async {
-    final inVal =
-        await OrtValue.fromList(prep.input, [1, 3, _recH, prep.width]);
-    try {
-      final out = await _rec!.run({_recIn: inVal});
+  /// 跑一批 [n,3,recH,wmax]。批量推理可用时单次 session.run;
+  /// rec 模型不接受动态 batch 时回退逐条(切同一填充缓冲,输出拼接),
+  /// 两条路径产物一致:展平的 [n,T,C] 概率 + (T, C)。
+  Future<(Float32List, int, int)> _runRecBatch(RecBatchPrep prep) async {
+    final perCrop = 3 * _recH * prep.wmax;
+
+    if (_recBatchRunSupported && prep.n > 1) {
       try {
-        final ov = out.values.first;
-        final shape = ov.shape; // [1, T, C]
-        final t = shape[1], c = shape[2];
-        final flat = await ov.asFlattenedList();
-        final dict = _dict!;
-        final sb = StringBuffer();
-        final probs = <double>[];
-        var prev = -1;
-        for (var ti = 0; ti < t; ti++) {
-          final base = ti * c;
-          var best = 0;
-          var bestV = flat[base] as num;
-          for (var ci = 1; ci < c; ci++) {
-            final v = flat[base + ci] as num;
-            if (v > bestV) {
-              bestV = v;
-              best = ci;
+        final inVal = await OrtValue.fromList(
+            prep.batch, [prep.n, 3, _recH, prep.wmax]);
+        try {
+          final out = await _rec!.run({_recIn: inVal});
+          try {
+            final ov = out.values.first;
+            final shape = ov.shape; // [n, T, C]
+            final flat = _asFloat32(await ov.asFlattenedList());
+            return (flat, shape[1], shape[2]);
+          } finally {
+            for (final value in out.values) {
+              await value.dispose();
             }
           }
-          if (best != 0 && best != prev && best < dict.length) {
-            sb.write(dict[best]);
-            probs.add(bestV.toDouble());
-          }
-          prev = best;
+        } finally {
+          await inVal.dispose();
         }
-        final conf =
-            probs.isEmpty ? 0.0 : probs.reduce((a, b) => a + b) / probs.length;
-        return (sb.toString(), conf);
-      } finally {
-        for (final value in out.values) {
-          await value.dispose();
-        }
+      } catch (e) {
+        _recBatchRunSupported = false;
+        debugPrint('[OCR] rec 批量推理不可用,回退逐条: $e');
       }
-    } finally {
-      await inVal.dispose();
     }
+
+    // 逐条回退:同一填充缓冲切片,wmax 相同 → 各条输出 T 相同,可拼接
+    Float32List? all;
+    var t = 0, c = 0;
+    for (var k = 0; k < prep.n; k++) {
+      final slice = prep.batch.sublist(k * perCrop, (k + 1) * perCrop);
+      final inVal = await OrtValue.fromList(slice, [1, 3, _recH, prep.wmax]);
+      try {
+        final out = await _rec!.run({_recIn: inVal});
+        try {
+          final ov = out.values.first;
+          final shape = ov.shape; // [1, T, C]
+          final flat = _asFloat32(await ov.asFlattenedList());
+          if (all == null) {
+            t = shape[1];
+            c = shape[2];
+            all = Float32List(prep.n * t * c);
+          }
+          all.setRange(k * t * c, (k + 1) * t * c, flat);
+        } finally {
+          for (final value in out.values) {
+            await value.dispose();
+          }
+        }
+      } finally {
+        await inVal.dispose();
+      }
+    }
+    return (all ?? Float32List(0), t, c);
+  }
+
+  /// asFlattenedList 的返回可能是原生透传的 Float32List(零转换),
+  /// 也可能是装箱 List<num>(逐元素转);两种都归一到 Float32List。
+  static Float32List _asFloat32(List<dynamic> flat) {
+    if (flat is Float32List) return flat;
+    final out = Float32List(flat.length);
+    for (var i = 0; i < out.length; i++) {
+      out[i] = (flat[i] as num).toDouble();
+    }
+    return out;
   }
 
   List<List<int>> _deduplicateBoxes(List<List<int>> boxes) {
