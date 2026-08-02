@@ -313,7 +313,8 @@ class _FundDetailPageState extends State<FundDetailPage>
           const SizedBox(height: 4),
           Text(
             [
-              '估算',
+              // 无估值时间即无真估值(源已停服),大字实为最新确认净值
+              estTime.isNotEmpty ? '估算' : '最新净值',
               if (estTime.isNotEmpty) estTime,
             ].join(' · '),
             style: TextStyle(fontSize: 11, color: muted),

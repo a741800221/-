@@ -68,49 +68,48 @@ mixin FundEstimateDataSource on RemoteDioAccessor {
     }
   }
 
-  /// 获取基金估值（返回 FundEstimate 实体）
+  /// 获取基金估值(单只,委托批量接口)
   Future<FundEstimate> fetchFundEstimate(String code) async {
-    try {
-      final gz = await fetchFundGZ(code);
-      return FundEstimate(
-        fundcode: code,
-        name: gz['name'] ?? '',
-        jzrq: gz['jzrq'] ?? '',
-        dwjz: double.tryParse(gz['dwjz']?.toString() ?? '0') ?? 0.0,
-        gsz: double.tryParse(gz['gsz']?.toString() ?? '0') ?? 0.0,
-        gszzl: double.tryParse(gz['gszzl']?.toString() ?? '0') ?? 0.0,
-        gztime: gz['gztime'] ?? '',
-      );
-    } catch (e) {
-      debugPrint('[API] fetchFundEstimate error ($code): $e');
-      return FundEstimate(
-        fundcode: code,
-        name: '',
-        jzrq: '',
-        dwjz: 0.0,
-        gsz: 0.0,
-        gszzl: 0.0,
-        gztime: '',
-      );
-    }
+    final map = await fetchFundEstimates([code]);
+    return map[code] ??
+        FundEstimate(
+          fundcode: code,
+          name: '',
+          jzrq: '',
+          dwjz: 0.0,
+          gsz: 0.0,
+          gszzl: 0.0,
+          gztime: '',
+        );
   }
 
-  /// 批量获取基金估值（并发请求，限制并发数为 5）
+  /// 批量获取基金"估值"。
+  ///
+  /// 语义变更(2026-08):盘中估值源全行业下线(fundgz 2025-09 退役,
+  /// 旧实现逐基金打死接口→全零→自选/板块页整页 '--')。现走 FundMNFInfo
+  /// 批量:dwjz=最新确认净值、jzrq=其日期、gszzl=该确认日涨幅、
+  /// gsz=0、gztime 恒空。消费方按「最新净值+日涨跌」诚实展示,
+  /// 不得再把 gszzl 标成"估算"。货币基金/异常条目不返回。
   Future<Map<String, FundEstimate>> fetchFundEstimates(
       List<String> codes) async {
     final result = <String, FundEstimate>{};
-    const maxConcurrency = 5;
-
-    for (var i = 0; i < codes.length; i += maxConcurrency) {
-      final batch = codes.skip(i).take(maxConcurrency).toList();
-      final futures = batch.map((code) async {
-        final estimate = await fetchFundEstimate(code);
-        return MapEntry(code, estimate);
-      });
-      final entries = await Future.wait(futures);
-      for (final entry in entries) {
-        result[entry.key] = entry.value;
+    if (codes.isEmpty) return result;
+    try {
+      final batch = await fetchFundInfoBatch(codes);
+      for (final info in batch.values) {
+        if (info.nav <= 0) continue;
+        result[info.code] = FundEstimate(
+          fundcode: info.code,
+          name: info.name,
+          jzrq: info.navDate,
+          dwjz: info.nav,
+          gsz: 0.0,
+          gszzl: info.dayChange ?? 0.0,
+          gztime: '',
+        );
       }
+    } catch (e) {
+      debugPrint('[API] fetchFundEstimates(批量) error: $e');
     }
     return result;
   }

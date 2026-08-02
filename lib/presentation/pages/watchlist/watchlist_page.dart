@@ -108,14 +108,9 @@ class _WatchlistPageState extends State<WatchlistPage> {
 
   /// 时间感知的涨跌幅列标签
   String _changeColumnLabel(HomeState state) {
-    final now = DateTime.now();
-    final h = now.hour;
-    final m = now.minute;
-    final weekday = now.weekday;
-    final isWeekend = weekday == 6 || weekday == 7;
-    if (isWeekend) return '上日涨跌';
-    if (h < 9 || (h == 9 && m < 30)) return '昨日涨跌';
-    return '今日涨跌';
+    // 盘中估值源已停服,列数据恒为最新确认日涨幅——按内容命名,
+    // 不再按时段显示「今日/昨日涨跌」(那是估值时代的语义)
+    return '日涨跌';
   }
 
   Widget _buildWatchlistHeader(HomeState state) {
@@ -161,7 +156,7 @@ class _WatchlistPageState extends State<WatchlistPage> {
                     alignEnd: false),
               ),
               _buildSortHeader(
-                  '估算净值', WatchlistSortField.estimateValue, state,
+                  '最新净值', WatchlistSortField.estimateValue, state,
                   width: _valueColWidth),
               const SizedBox(width: _colGap),
               _buildSortHeader(

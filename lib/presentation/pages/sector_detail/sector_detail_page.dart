@@ -94,7 +94,7 @@ class _SectorDetailViewState extends State<_SectorDetailView> {
             count: state.funds.length,
             icon: Icons.account_balance_wallet_outlined,
             subtitle: state.funds.where((f) => f.hasEstimate).isNotEmpty
-                ? '${state.funds.where((f) => f.hasEstimate).length} 只有估值'
+                ? '${state.funds.where((f) => f.hasEstimate).length} 只有涨跌数据'
                 : null,
             sortBar: _buildEstimateSortToggle(context, state),
           ),

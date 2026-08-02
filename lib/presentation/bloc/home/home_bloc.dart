@@ -141,7 +141,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
           name: name,
           estimateValue: safeValue,
           estimateChange: _safeToFixed(est.gszzl, 2),
-          estimateTime: est.gztime,
+          estimateTime: est.gztime.isNotEmpty ? est.gztime : est.jzrq,
           lastValue: safeLast,
           loading: false,
           dataSource: 'estimate',
