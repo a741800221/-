@@ -253,14 +253,17 @@ class HoldingsBloc extends Bloc<HoldingsEvent, HoldingsState> {
     // 其实是昨天的钱,与行标签「当日估算涨跌」自相矛盾。
     // navUpdated 但 dayChange 缺数据(晚间 GZ 先于 PZ 更新的短窗)落回估算分支,
     // 不显示 0;数据源侧保证 dayChange 与 navDate 严格配对,错配给 0。
+    // 脏数据 guard 用 50%:20% 会吞真实大涨日(QDII 原油类 2020 年单日
+    // ±25%、全仓 20cm 板块极端日都真实存在);现实中不存在单日 ±50% 的
+    // 基金净值变动,超过即数据错误。
     double todayProfit = 0;
-    if (navUpdated && dayChangePct != 0 && dayChangePct.abs() < 20) {
+    if (navUpdated && dayChangePct != 0 && dayChangePct.abs() < 50) {
       final prevNav = currentNav / (1 + dayChangePct / 100);
       todayProfit = effectiveShares * (currentNav - prevNav);
     } else if (isTradingDay &&
         (isTradingTime || hour >= 15) &&
         estChange != 0 &&
-        estChange.abs() < 20) {
+        estChange.abs() < 50) {
       // currentNav 此时是昨日确认净值,估算收益 = 份额 × 昨净 × 估算涨幅
       todayProfit = effectiveShares * currentNav * estChange / 100;
     }
