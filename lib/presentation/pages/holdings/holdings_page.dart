@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:linked_scroll_controller/linked_scroll_controller.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/trading_calendar.dart';
 import '../../../domain/entities/fund_entity.dart';
@@ -18,9 +19,14 @@ class HoldingsPage extends StatefulWidget {
 
 class _HoldingsPageState extends State<HoldingsPage>
     with WidgetsBindingObserver {
-  final ScrollController _headerScrollCtrl = ScrollController();
+  // 横滚同步:所有行与表头共享一个 LinkedScrollControllerGroup。
+  // 旧实现是「任一控制器 addListener → 对其余全部 jumpTo → _syncing 防重入」,
+  // 每帧监听回调+N 次 jumpTo+N 次通知三重开销;链接组由框架把同一手势
+  // 活动分发到所有附着位置,无监听级联。
+  final LinkedScrollControllerGroup _hScrollGroup =
+      LinkedScrollControllerGroup();
+  late final ScrollController _headerScrollCtrl = _hScrollGroup.addAndGet();
   final List<ScrollController> _rowScrollCtrls = [];
-  bool _syncing = false;
 
   late final HoldingsBloc _bloc;
   bool _hideMoney = false;
@@ -48,7 +54,6 @@ class _HoldingsPageState extends State<HoldingsPage>
       _bloc.add(HoldingsSilentRefresh());
     }
     _bloc.startAutoRefresh();
-    _headerScrollCtrl.addListener(_syncToRows);
   }
 
   @override
@@ -61,49 +66,19 @@ class _HoldingsPageState extends State<HoldingsPage>
     }
   }
 
-  void _syncToRows() {
-    if (_syncing) return;
-    _syncing = true;
-    final offset = _headerScrollCtrl.offset;
-    for (final ctrl in _rowScrollCtrls) {
-      if (ctrl.hasClients && ctrl.offset != offset) {
-        ctrl.jumpTo(offset);
-      }
-    }
-    _syncing = false;
-  }
-
   void _ensureRowControllers(int count) {
     while (_rowScrollCtrls.length < count) {
-      final ctrl = ScrollController();
-      ctrl.addListener(() => _syncFromRow(ctrl));
-      _rowScrollCtrls.add(ctrl);
+      _rowScrollCtrls.add(_hScrollGroup.addAndGet());
     }
     while (_rowScrollCtrls.length > count) {
       _rowScrollCtrls.removeLast().dispose();
     }
   }
 
-  void _syncFromRow(ScrollController source) {
-    if (_syncing || !source.hasClients) return;
-    _syncing = true;
-    final offset = source.offset;
-    if (_headerScrollCtrl.hasClients && _headerScrollCtrl.offset != offset) {
-      _headerScrollCtrl.jumpTo(offset);
-    }
-    for (final ctrl in _rowScrollCtrls) {
-      if (ctrl != source && ctrl.hasClients && ctrl.offset != offset) {
-        ctrl.jumpTo(offset);
-      }
-    }
-    _syncing = false;
-  }
-
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _bloc.stopAutoRefresh();
-    _headerScrollCtrl.removeListener(_syncToRows);
     _headerScrollCtrl.dispose();
     for (final ctrl in _rowScrollCtrls) {
       ctrl.dispose();
