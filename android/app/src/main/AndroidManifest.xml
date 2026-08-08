@@ -36,6 +36,12 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Impeller 关闭须放主 manifest:此前只写在 debug 变体,release
+             走了 Impeller/Vulkan,在 MuMu 上初始化即把整个模拟器 VM 带崩
+             (2026-08-02 复现 3 次,debug/Skia 全程稳定)。 -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

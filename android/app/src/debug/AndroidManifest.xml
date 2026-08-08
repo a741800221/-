@@ -1,7 +1,3 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
-        <meta-data
-            android:name="io.flutter.embedding.android.EnableImpeller"
-            android:value="false" />
-    </application>
+    <!-- Impeller opt-out 已上移至 main/AndroidManifest.xml(对全部变体生效) -->
 </manifest>
