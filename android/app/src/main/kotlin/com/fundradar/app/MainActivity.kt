@@ -1,4 +1,4 @@
-package com.example.fund_app
+package com.fundradar.app
 
 import io.flutter.embedding.android.FlutterActivity
 
